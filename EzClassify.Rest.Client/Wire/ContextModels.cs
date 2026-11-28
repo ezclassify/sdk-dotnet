@@ -1189,12 +1189,14 @@ public sealed record SchemeSummary
     /// <param name="id">Scheme identifier from the scheme metadata.</param>
     /// <param name="version">Scheme semantic version.</param>
     /// <param name="name">Display name from the scheme metadata.</param>
+    /// <param name="hasParts">Whether the scheme declares parts. False: nothing is read as a part, no part is required, and a request that names the part role is refused.</param>
     /// <param name="referenceSurfaceLabel">Display label for this scheme's own reference component, the Handbook: the scheme's override or the generic "Handbook" / "Handbooks" when it declares none. Always populated.</param>
-    public SchemeSummary(string id, string version, string name, ReferenceSurfaceLabel referenceSurfaceLabel)
+    public SchemeSummary(string id, string version, string name, bool hasParts, ReferenceSurfaceLabel referenceSurfaceLabel)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Version = version ?? throw new ArgumentNullException(nameof(version));
         Name = name ?? throw new ArgumentNullException(nameof(name));
+        HasParts = hasParts;
         ReferenceSurfaceLabel = referenceSurfaceLabel ?? throw new ArgumentNullException(nameof(referenceSurfaceLabel));
     }
 
@@ -1212,6 +1214,9 @@ public sealed record SchemeSummary
 
     /// <summary>Whether the scheme uses role-aware processing. Omitted when unset.</summary>
     public bool? RoleAware { get; set; }
+
+    /// <summary>Whether the scheme declares parts. False: nothing is read as a part, no part is required, and a request that names the part role is refused.</summary>
+    public bool HasParts { get; }
 
     /// <summary>Display label for this scheme's own reference component, the Handbook: the scheme's override or the generic "Handbook" / "Handbooks" when it declares none. Always populated.</summary>
     public ReferenceSurfaceLabel ReferenceSurfaceLabel { get; }
@@ -1240,7 +1245,7 @@ public sealed record SchemeSummary
     /// <summary>Scheme-authored display vocabulary.</summary>
     public IReadOnlyDictionary<string, Term>? Vocabulary { get; set; }
 
-    /// <summary>Render format IDs grouped by role. For a scheme without <c>render.surfaces</c>, the lists <c>role_detection</c> gives, which the scanner reads a marking's role from. For a scheme with them, the scanner takes the role from the view a marking was read as, and these lists are derived from the views for a caller that picks a format per role: each role lists the forms of the views that state it, <c>format</c>, case formats and <c>also_read_in</c> in that order, surfaces and views in declared order and each format once.</summary>
+    /// <summary>Render format IDs grouped by role. For a scheme without <c>render.surfaces</c>, <c>whole.read_in</c> and <c>part.read_in</c>, which the scanner reads a marking's role from. For a scheme with them, the scanner takes the role from the view a marking was read as, and these lists are derived from the views for a caller that picks a format per role: each role lists the forms of the views that state it, <c>format</c>, case formats and <c>also_read_in</c> in that order, surfaces and views in declared order and each format once.</summary>
     public SchemeContextFormats? ContextFormats { get; set; }
 
     /// <summary>Default scope id applied when a marking asserts no scope explicitly. Present exactly when the scheme declares scopes. Pairs with the per-category <c>scopes</c> lists on the categories sub-resource so a remote adapter can reconstruct which categories a scope-only assertion set targets: the metadata the assertion-set aggregate path needs to render scoped categories that the whole-marking format would otherwise drop.</summary>

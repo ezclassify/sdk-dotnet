@@ -1236,9 +1236,10 @@ class sealed EzClassify.SchemeScope : System.IEquatable<EzClassify.SchemeScope>
   property public System.String Label { get; }
 
 class sealed EzClassify.SchemeSummary : System.IEquatable<EzClassify.SchemeSummary>
-  ctor public .ctor(System.String id, System.String version, System.String name, EzClassify.ReferenceSurfaceLabel referenceSurfaceLabel)
+  ctor public .ctor(System.String id, System.String version, System.String name, System.Boolean hasParts, EzClassify.ReferenceSurfaceLabel referenceSurfaceLabel)
   property public EzClassify.ReferenceSurfaceLabel ReferenceSurfaceLabel { get; }
   property public EzClassify.SchemeContextFormats ContextFormats { get; set; }
+  property public System.Boolean HasParts { get; }
   property public System.Boolean? RoleAware { get; set; }
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, EzClassify.Term> Vocabulary { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.MarkingColorRule> ColorRules { get; set; }

@@ -980,7 +980,7 @@ public class ContextClientTests
           "roleAware": true,
           "embeddedMarking": [ { "pattern": "\\((.+)\\)", "template": "({marking}) ", "autoInsert": "first-line" } ],
           "defaultRenderFormat": "banner",
-          "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" },
+          "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" },
           "definition": "def", "guidance": "guide", "colorFrom": "level",
           "colorRules": [ { "color": { "background": "#fff", "text": "#000" }, "when": { "all": [] } } ],
           "vocabulary": { "rule": { "singular": "rule", "plural": "rules" } },
@@ -1002,6 +1002,7 @@ public class ContextClientTests
 
             Assert.Equal("acme", summary.Id);
             Assert.Equal("1.2.0", summary.Version);
+            Assert.True(summary.HasParts);
 
             Assert.True(summary.RoleAware);
             // embeddedMarking is a list of styles, carried opaque.
@@ -1038,7 +1039,7 @@ public class ContextClientTests
             ["/1.0.0/scheme"] = (HttpStatusCode.OK, """
                 { "id": "acme", "version": "1.0.0", "name": "Acme", "description": "",
                   "defaultRenderFormat": "banner",
-                  "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
+                  "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
                 """),
         };
         var (client, _) = await CtxClientFactory.ConnectAsync(routes);
@@ -1070,7 +1071,7 @@ public class ContextClientTests
                   "defaultPartRenderFormat": "sensitivity/short",
                   "defaultWholeRenderFormat": "sensitivity/full",
                   "contextFormats": { "whole": ["full_line", "full_line_2019"], "part": ["short_line", "short_shared_line"] },
-                  "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
+                  "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
                 """),
         };
         var (client, _) = await CtxClientFactory.ConnectAsync(routes);

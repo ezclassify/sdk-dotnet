@@ -630,6 +630,7 @@ internal static class ContextResultParser
             id: JsonRead.RequiredString(root, "id"),
             version: JsonRead.RequiredString(root, "version"),
             name: JsonRead.RequiredString(root, "name"),
+            hasParts: JsonRead.RequiredBool(root, "hasParts"),
             referenceSurfaceLabel: ParseReferenceSurfaceLabelElement(JsonRead.RequiredProperty(root, "referenceSurfaceLabel")))
         {
             Description = JsonRead.OptionalString(root, "description"),
