@@ -144,10 +144,11 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeSummary_RefusesASummaryThatDoesNotStateWhetherThereAreParts()
     {
-        Assert.ThrowsAny<Exception>(() => ContextResultParser.ParseSchemeSummary("""
+        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme",
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """));
+        Assert.Contains("hasParts", refusal.Message);
     }
 
     [Fact]

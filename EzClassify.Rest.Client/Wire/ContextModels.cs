@@ -1017,7 +1017,7 @@ public sealed record DocumentAuditReport
     /// <param name="wholeValidation">How the first authored whole was judged, as a whole that must cover the authored parts that read as markings, with the facts it states. Null when the document has no authored whole.</param>
     /// <param name="parts">Authored part markings and their governed regions.</param>
     /// <param name="wholeCoversParts">Authored whole coverage of authored parts.</param>
-    /// <param name="unmarkedSpans">Authored ranges not governed by a marking.</param>
+    /// <param name="unmarkedSpans">Text no part marking governs. Empty under a scheme with no parts.</param>
     /// <param name="proceduralFlags">Stable authored-procedure findings.</param>
     /// <param name="overallVerdict">Verdict derived only from authored structural dimensions.</param>
     /// <param name="documentDigest">SHA-256 digest of the exact accepted UTF-8 document bytes.</param>
@@ -1059,7 +1059,7 @@ public sealed record DocumentAuditReport
     /// <summary>Authored whole coverage of authored parts.</summary>
     public CoverageReport? WholeCoversParts { get; }
 
-    /// <summary>Authored ranges not governed by a marking.</summary>
+    /// <summary>Text no part marking governs. Empty under a scheme with no parts.</summary>
     public IReadOnlyList<UnmarkedSpan> UnmarkedSpans { get; }
 
     /// <summary>Stable authored-procedure findings.</summary>
