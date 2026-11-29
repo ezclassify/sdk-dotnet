@@ -67,7 +67,7 @@ public sealed record UnrepresentableFact : UnrepresentableValue
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="conceptId">The concept that cannot be written.</param>
-    /// <param name="reason">Why the format cannot write it.</param>
+    /// <param name="reason">Why this format cannot write it.</param>
     public UnrepresentableFact(string conceptId, UnrepresentableFactReason reason)
     {
         ConceptId = conceptId ?? throw new ArgumentNullException(nameof(conceptId));
@@ -77,7 +77,7 @@ public sealed record UnrepresentableFact : UnrepresentableValue
     /// <summary>The concept that cannot be written.</summary>
     public string ConceptId { get; }
 
-    /// <summary>Why the format cannot write it.</summary>
+    /// <summary>Why this format cannot write it.</summary>
     public UnrepresentableFactReason Reason { get; }
 
     /// <summary>Human-readable detail, for a message rather than a branch.</summary>
@@ -115,7 +115,7 @@ public sealed record RenderAssessment
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="emitted">Facts this render wrote.</param>
-    /// <param name="omitted">Facts this render did not write.</param>
+    /// <param name="omitted">Facts this render did not write. Some of them come back when the written text is read in the same context, because the scheme derives them from what was written: a fact a rule adds, a category's default, a value a part takes from its whole. The rest are lost to the string, such as a fact of a scope or a surface this render does not write, or one a field that writes only its own view's spellings has no spelling for (<c>view_only</c>). Either way the string is a projection of the facts, and a <c>'full'</c> render refuses any omission.</param>
     /// <param name="collapsed">Groups of facts that collapsed into one written equivalent.</param>
     /// <param name="conflicts">Fields that two assertions both claim.</param>
     /// <param name="unrepresentable">Facts that cannot be written in this format at all, and outputs refused whole.</param>
@@ -131,7 +131,7 @@ public sealed record RenderAssessment
     /// <summary>Facts this render wrote.</summary>
     public IReadOnlyList<AssertionRef> Emitted { get; }
 
-    /// <summary>Facts this render did not write.</summary>
+    /// <summary>Facts this render did not write. Some of them come back when the written text is read in the same context, because the scheme derives them from what was written: a fact a rule adds, a category's default, a value a part takes from its whole. The rest are lost to the string, such as a fact of a scope or a surface this render does not write, or one a field that writes only its own view's spellings has no spelling for (<c>view_only</c>). Either way the string is a projection of the facts, and a <c>'full'</c> render refuses any omission.</summary>
     public IReadOnlyList<AssertionRef> Omitted { get; }
 
     /// <summary>Groups of facts that collapsed into one written equivalent.</summary>
@@ -326,7 +326,7 @@ public sealed record ScanResponseBody
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="results">The markings the scan found, in document order.</param>
-    /// <param name="unread">The wrapped marks the scan found but could not read, in document order.</param>
+    /// <param name="unread">The wrapped marks the scan found but could not read, in document order. Empty when every wrapped mark it reached was read. Text past where the scan stopped was never offered to recognition, so none of it is listed.</param>
     /// <param name="limits">How far the scan got, and what stopped it.</param>
     public ScanResponseBody(IReadOnlyList<ScanMatch> results, IReadOnlyList<UnreadMark> unread, ScanLimits limits)
     {
@@ -338,7 +338,7 @@ public sealed record ScanResponseBody
     /// <summary>The markings the scan found, in document order.</summary>
     public IReadOnlyList<ScanMatch> Results { get; }
 
-    /// <summary>The wrapped marks the scan found but could not read, in document order.</summary>
+    /// <summary>The wrapped marks the scan found but could not read, in document order. Empty when every wrapped mark it reached was read. Text past where the scan stopped was never offered to recognition, so none of it is listed.</summary>
     public IReadOnlyList<UnreadMark> Unread { get; }
 
     /// <summary>How far the scan got, and what stopped it.</summary>

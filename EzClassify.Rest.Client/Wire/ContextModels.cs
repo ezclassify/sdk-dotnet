@@ -54,7 +54,7 @@ public sealed record Fix
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="message">What this fix does, in words.</param>
-    /// <param name="rendered">The valid marking this fix produces, in the result's output format.</param>
+    /// <param name="rendered">The valid marking this fix produces, in the result's output format. It is written exactly as the result's own <c>rendered</c> is, so the two can be shown side by side. On an in-process engine with an <c>afterRender</c> plugin, that includes the plugin; the proof reads back the engine's own writing from before the plugin ran, so the plugin never decides which fixes are offered.</param>
     /// <param name="keeps">Concepts of the author's marking this fix keeps.</param>
     /// <param name="adds">Concepts this fix adds because an error requires them.</param>
     /// <param name="removes">Concepts of the author's marking this fix removes because an error names them.</param>
@@ -70,7 +70,7 @@ public sealed record Fix
     /// <summary>What this fix does, in words.</summary>
     public string Message { get; }
 
-    /// <summary>The valid marking this fix produces, in the result's output format.</summary>
+    /// <summary>The valid marking this fix produces, in the result's output format. It is written exactly as the result's own <c>rendered</c> is, so the two can be shown side by side. On an in-process engine with an <c>afterRender</c> plugin, that includes the plugin; the proof reads back the engine's own writing from before the plugin ran, so the plugin never decides which fixes are offered.</summary>
     public string Rendered { get; }
 
     /// <summary>Concepts of the author's marking this fix keeps.</summary>
@@ -94,7 +94,7 @@ public sealed record Fix
 public sealed record Change
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="ruleId">Rule that made this change: a scheme rule's id, or an id the engine keeps for a change no scheme rule names.</param>
+    /// <param name="ruleId">Rule that made this change: a scheme rule's id, or an id the engine keeps for a change no scheme rule names. <c>_recognition_role</c> is one of them: the text was read as a view of one role, for a request whose context names the other. See <c>ValidateResult.inputWasValid</c>, and <c>ValidateResult.appliedFixes</c> for how it is shown.</param>
     /// <param name="action">'add' (only <c>add</c> set), 'remove' (only <c>remove</c> set), 'replace' (both), 'reorder' (neither: the input parsed via a tolerant rule; the canonical form is in the result's <c>rendered</c>).</param>
     /// <param name="message">What the change did, in words.</param>
     public Change(string ruleId, FixAction action, string message)
@@ -104,7 +104,7 @@ public sealed record Change
         Message = message ?? throw new ArgumentNullException(nameof(message));
     }
 
-    /// <summary>Rule that made this change: a scheme rule's id, or an id the engine keeps for a change no scheme rule names.</summary>
+    /// <summary>Rule that made this change: a scheme rule's id, or an id the engine keeps for a change no scheme rule names. <c>_recognition_role</c> is one of them: the text was read as a view of one role, for a request whose context names the other. See <c>ValidateResult.inputWasValid</c>, and <c>ValidateResult.appliedFixes</c> for how it is shown.</summary>
     public string RuleId { get; }
 
     /// <summary>'add' (only <c>add</c> set), 'remove' (only <c>remove</c> set), 'replace' (both), 'reorder' (neither: the input parsed via a tolerant rule; the canonical form is in the result's <c>rendered</c>).</summary>
@@ -494,7 +494,7 @@ public sealed record Notice
     /// <summary>Whether the notice must be shown. A host surfaces a required notice before the marking is accepted.</summary>
     public bool Required { get; }
 
-    /// <summary>The notice's own <c>ConceptNotice.views</c>, carried through unchanged.</summary>
+    /// <summary>The notice's own <c>ConceptNotice.views</c>, carried through unchanged. A host that emits a notice into a structured form needs the value the form's own vocabulary registers it under, and it has the collected notice rather than the concept it came from. Absent when the notice declares no registration at all.</summary>
     public IReadOnlyDictionary<string, string>? Views { get; set; }
 }
 
@@ -823,14 +823,14 @@ public sealed record GuideRuleView
 public sealed record MarkingValidation
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="assertions">The facts the marking states, settled as a validate result's are, in the role the marking has in the document.</param>
-    /// <param name="recognition">What recognition made of the marking, as on <see cref="ValidateResult.Recognition"/>.</param>
-    /// <param name="valid">Whether the marking stands once settled, as <see cref="ValidateResult.Valid"/>.</param>
-    /// <param name="inputWasValid">Whether the marking was right as the author wrote it, as <see cref="ValidateResult.InputWasValid"/>. This is the question an audit asks.</param>
+    /// <param name="assertions">The facts the marking states, settled and listed in print order as a validate result's <c>assertions</c> are, in the role the marking has in this document.</param>
+    /// <param name="recognition">What recognition made of the marking, as <c>ValidateResult.recognition</c>.</param>
+    /// <param name="valid">Whether the marking stands once settled, as <c>ValidateResult.valid</c>.</param>
+    /// <param name="inputWasValid">Whether the marking needed no change as written, as <c>ValidateResult.inputWasValid</c>.</param>
     /// <param name="errors">What the scheme's rules find wrong with the settled marking.</param>
-    /// <param name="proposedFixes">The ways to make the marking valid, each a whole marking the engine has proven.</param>
-    /// <param name="appliedFixes">Every change the engine made while settling the marking; empty when it made none, so a false <see cref="InputWasValid"/> is always explained here or in <see cref="Errors"/>.</param>
-    /// <param name="rendered">The settled marking, written in its surfaces' defaults for the role the marking has in the document.</param>
+    /// <param name="proposedFixes">The ways to make the marking valid, each a whole marking the engine has read back and found valid, as <c>ProcessResult.proposedFixes</c>. An audit offers them because its caller is usually the author about to fix the document.</param>
+    /// <param name="appliedFixes">Every change the engine made while settling the marking, as <c>ValidateResult.appliedFixes</c>. Empty when it made none, so a false <c>inputWasValid</c> is always explained here or in <c>errors</c>.</param>
+    /// <param name="rendered">The settled marking, written as validate writes it when the request names no output: in the scheme's default format, or for a scheme that declares <c>render.surfaces</c>, in the defaults for the role the marking has in this document that the rule <c>RenderConfigDoc.surfaces</c> states for an unnamed output selects.</param>
     public MarkingValidation(IReadOnlyList<Assertion> assertions, RecognitionResult recognition, bool valid, bool inputWasValid, IReadOnlyList<ValidationError> errors, IReadOnlyList<Fix> proposedFixes, IReadOnlyList<Change> appliedFixes, string rendered)
     {
         Assertions = assertions ?? throw new ArgumentNullException(nameof(assertions));
@@ -843,28 +843,28 @@ public sealed record MarkingValidation
         Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
     }
 
-    /// <summary>The facts the marking states, settled as a validate result's are, in the role the marking has in the document.</summary>
+    /// <summary>The facts the marking states, settled and listed in print order as a validate result's <c>assertions</c> are, in the role the marking has in this document.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
-    /// <summary>What recognition made of the marking, as on <see cref="ValidateResult.Recognition"/>.</summary>
+    /// <summary>What recognition made of the marking, as <c>ValidateResult.recognition</c>.</summary>
     public RecognitionResult Recognition { get; }
 
-    /// <summary>Whether the marking stands once settled, as <see cref="ValidateResult.Valid"/>.</summary>
+    /// <summary>Whether the marking stands once settled, as <c>ValidateResult.valid</c>.</summary>
     public bool Valid { get; }
 
-    /// <summary>Whether the marking was right as the author wrote it, as <see cref="ValidateResult.InputWasValid"/>. This is the question an audit asks.</summary>
+    /// <summary>Whether the marking needed no change as written, as <c>ValidateResult.inputWasValid</c>.</summary>
     public bool InputWasValid { get; }
 
     /// <summary>What the scheme's rules find wrong with the settled marking.</summary>
     public IReadOnlyList<ValidationError> Errors { get; }
 
-    /// <summary>The ways to make the marking valid, each a whole marking the engine has proven.</summary>
+    /// <summary>The ways to make the marking valid, each a whole marking the engine has read back and found valid, as <c>ProcessResult.proposedFixes</c>. An audit offers them because its caller is usually the author about to fix the document.</summary>
     public IReadOnlyList<Fix> ProposedFixes { get; }
 
-    /// <summary>Every change the engine made while settling the marking; empty when it made none, so a false <see cref="InputWasValid"/> is always explained here or in <see cref="Errors"/>.</summary>
+    /// <summary>Every change the engine made while settling the marking, as <c>ValidateResult.appliedFixes</c>. Empty when it made none, so a false <c>inputWasValid</c> is always explained here or in <c>errors</c>.</summary>
     public IReadOnlyList<Change> AppliedFixes { get; }
 
-    /// <summary>The settled marking, written in its surfaces' defaults for the role the marking has in the document.</summary>
+    /// <summary>The settled marking, written as validate writes it when the request names no output: in the scheme's default format, or for a scheme that declares <c>render.surfaces</c>, in the defaults for the role the marking has in this document that the rule <c>RenderConfigDoc.surfaces</c> states for an unnamed output selects.</summary>
     public string Rendered { get; }
 }
 
@@ -1209,10 +1209,10 @@ public sealed record SchemeSummary
     /// <summary>Display name from the scheme metadata.</summary>
     public string Name { get; }
 
-    /// <summary>Free-text description from the scheme metadata. Null when the scheme has none.</summary>
+    /// <summary>Free-text description from the scheme metadata. Omitted when the scheme has none.</summary>
     public string? Description { get; set; }
 
-    /// <summary>Whether the scheme uses role-aware processing. Omitted when unset.</summary>
+    /// <summary>Whether a part is read with its whole (<c>part.read_with_whole</c>). Omitted or false for a scheme without parts.</summary>
     public bool? RoleAware { get; set; }
 
     /// <summary>Whether the scheme declares parts. False: nothing is read as a part, no part is required, and a request that names the part role is refused.</summary>
@@ -1224,7 +1224,7 @@ public sealed record SchemeSummary
     /// <summary>Ways a marking may appear embedded in free text. Omitted when the scheme declares none, which is how a client tells that inline marking is off.</summary>
     public JsonElement? EmbeddedMarking { get; set; }
 
-    /// <summary>Render format applied when a call names none. A remote adapter has no way to derive this from the formats sub-resource: format declaration order is not default order, so a client that guesses the first entry renders in the wrong format whenever the two differ.</summary>
+    /// <summary>Render format applied when a call names none. A remote adapter has no way to derive this from the formats sub-resource: format declaration order is not default order, so a client that guesses the first entry renders in the wrong format whenever the two differ. Omitted when the scheme names no default. A client may then fall back to the first declared format, which is the same rule the engine applies, so both adapters render such a scheme the same way. The field is not a place to encode that absence: <c>default</c> is an ordinary format id, and a scheme declaring one would be indistinguishable from a scheme naming nothing. For a scheme that declares <c>render.surfaces</c>, this is the <c>surface/view</c> address of the view the default scope's surface writes a marking with no role in, which is its default for a whole.</summary>
     public string? DefaultRenderFormat { get; set; }
 
     /// <summary>Human-readable definition of the scheme, for tooltips and about panels.</summary>
@@ -1242,7 +1242,7 @@ public sealed record SchemeSummary
     /// <summary>Ordered rule-driven color outcomes, when rule mode is used.</summary>
     public IReadOnlyList<MarkingColorRule>? ColorRules { get; set; }
 
-    /// <summary>Scheme-authored display vocabulary.</summary>
+    /// <summary>Display vocabulary: the scheme's <c>vocabulary</c> terms, followed by <c>whole</c> and <c>part</c> from <c>whole.called</c> and <c>part.called</c> when stated.</summary>
     public IReadOnlyDictionary<string, Term>? Vocabulary { get; set; }
 
     /// <summary>Render format IDs grouped by role. For a scheme without <c>render.surfaces</c>, <c>whole.read_in</c> and <c>part.read_in</c>, which the scanner reads a marking's role from. For a scheme with them, the scanner takes the role from the view a marking was read as, and these lists are derived from the views for a caller that picks a format per role: each role lists the forms of the views that state it, <c>format</c>, case formats and <c>also_read_in</c> in that order, surfaces and views in declared order and each format once.</summary>
@@ -1291,7 +1291,7 @@ public sealed record ConceptNotice
     /// <summary>Only show when this concept is also present</summary>
     public string? Condition { get; set; }
 
-    /// <summary>The value this notice is registered under, keyed by view.</summary>
+    /// <summary>The value this notice is registered under, keyed by view. A view that has a controlled vocabulary for notices spells this notice as one of its values; a view that has none, or that does not register this particular notice, has no entry here and the notice travels unregistered. The value belongs to the notice because that is what it names: a second notice on the same concept is a second registration.</summary>
     public IReadOnlyDictionary<string, string>? Views { get; set; }
 }
 
@@ -1379,7 +1379,7 @@ public sealed record ConceptView
     /// <summary>Definition text from the concept's documentation block.</summary>
     public string? Definition { get; set; }
 
-    /// <summary>Where this concept came from: the provenance text the scheme records against it.</summary>
+    /// <summary>Where this concept came from: the provenance text the scheme records against it. Inert. Nothing in the engine reads it and no decision turns on it; it is what a reference surface shows when a reader asks why a concept is spelled the way it is. Published here because this projection is the only one a remote client can reach, and a scheme that makes the field mandatory had nowhere to put it.</summary>
     public string? Citation { get; set; }
 
     /// <summary>Usage guidance from the concept's documentation block.</summary>
@@ -1468,9 +1468,9 @@ public sealed record CategoryView
 public sealed record FormatView
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="id">The output this entry describes, named by callers choosing an output or input format: a format id, or a <c>surface/view</c> address for a scheme that declares surfaces.</param>
-    /// <param name="surface">The part of a marking this format writes: a scheme scope id.</param>
-    /// <param name="mode">Whether the fields run together or each goes on its own line.</param>
+    /// <param name="id">The output this entry describes, named by callers choosing an output format. For a scheme without <c>render.surfaces</c> it is a format id, which callers also name as an input format. For a scheme with them it is an output address, <c>surface/view</c>, and the layout described is the one that view's base format writes; a view with cases describes its base format. A view entry's <c>categoryOrder</c> and per-category maps cover only the categories its surface owns, so two views over one multi-surface format describe different category sets. A caller may also name the address as an input format, and <c>RenderConfigDoc.surfaces</c> says which forms that reads. Recognition reports the view it read the text as in <c>recognition.inputFormat</c>, the same address. These entries describe views; a view's forms are not entries of their own, and <c>contextFormats</c> lists them by role.</param>
+    /// <param name="surface">The semantic part of a marking this entry writes, a scheme scope id: the format's surface, or for a scheme with <c>render.surfaces</c>, the surface this output writes.</param>
+    /// <param name="mode">Layout: <c>inline</c> runs the fields together, <c>block</c> puts each on its own line.</param>
     /// <param name="categoryOrder">The categories this format writes, in the order it writes them.</param>
     public FormatView(string id, string surface, RenderFormatMode mode, IReadOnlyList<string> categoryOrder)
     {
@@ -1480,13 +1480,13 @@ public sealed record FormatView
         CategoryOrder = categoryOrder ?? throw new ArgumentNullException(nameof(categoryOrder));
     }
 
-    /// <summary>The output this entry describes, named by callers choosing an output or input format: a format id, or a <c>surface/view</c> address for a scheme that declares surfaces.</summary>
+    /// <summary>The output this entry describes, named by callers choosing an output format. For a scheme without <c>render.surfaces</c> it is a format id, which callers also name as an input format. For a scheme with them it is an output address, <c>surface/view</c>, and the layout described is the one that view's base format writes; a view with cases describes its base format. A view entry's <c>categoryOrder</c> and per-category maps cover only the categories its surface owns, so two views over one multi-surface format describe different category sets. A caller may also name the address as an input format, and <c>RenderConfigDoc.surfaces</c> says which forms that reads. Recognition reports the view it read the text as in <c>recognition.inputFormat</c>, the same address. These entries describe views; a view's forms are not entries of their own, and <c>contextFormats</c> lists them by role.</summary>
     public string Id { get; }
 
-    /// <summary>The part of a marking this format writes: a scheme scope id.</summary>
+    /// <summary>The semantic part of a marking this entry writes, a scheme scope id: the format's surface, or for a scheme with <c>render.surfaces</c>, the surface this output writes.</summary>
     public string Surface { get; }
 
-    /// <summary>Whether the fields run together or each goes on its own line.</summary>
+    /// <summary>Layout: <c>inline</c> runs the fields together, <c>block</c> puts each on its own line.</summary>
     public RenderFormatMode Mode { get; }
 
     /// <summary>The categories this format writes, in the order it writes them.</summary>
@@ -1501,37 +1501,37 @@ public sealed record FormatView
     /// <summary>Written once after the nonempty whole, when it is written unconditionally.</summary>
     public string? Suffix { get; set; }
 
-    /// <summary>What the format writes between two adjacent categories by default. Null for a format with no global separator, such as an XML-attribute encoding.</summary>
+    /// <summary>What this format writes between two adjacent categories by default.</summary>
     public string? Separator { get; set; }
 
-    /// <summary>What is written between two values of one category, keyed by category id.</summary>
+    /// <summary>What is written between two values of one category, keyed by category id. A category absent from the map writes its values with no separator.</summary>
     public IReadOnlyDictionary<string, string>? CategorySeparators { get; set; }
 
-    /// <summary>What is written immediately before a category, keyed by category id.</summary>
+    /// <summary>What is written immediately before a category, keyed by category id, with the format's per-boundary joins already applied. The first category in <c>categoryOrder</c> has nothing before it and is absent. The joins are resolved rather than published raw: a join names the two fields it sits between, and a field is a tree node a UI does not have.</summary>
     public IReadOnlyDictionary<string, string>? SeparatorBefore { get; set; }
 
-    /// <summary>The concept view a category is written in, where it differs from <c>View</c>.</summary>
+    /// <summary>The concept view a category is written in, keyed by category id, where it differs from the format's own <c>view</c>. A field may write in a view of its own, which is how one format writes a control in its short spelling beside a level in its spelled-out one. A category absent from the map is written in the format's view.</summary>
     public IReadOnlyDictionary<string, string>? CategoryViews { get; set; }
 
-    /// <summary>How a category's tiered concepts compose into one token, outermost tier first.</summary>
+    /// <summary>How a category's tiered concepts compose into one token, keyed by category id, outermost tier first. A concept of a lower tier does not stand beside the one it belongs to; it attaches to it, and what goes between them is the attachment rather than the category's own separator. A category absent from the map writes its values as plain values. The resolved <c>TierComposition</c> the scheme model already carries, not a second shape saying the same thing: what a surface needs here is what a field was authored with, and one representation is what keeps the two answers from drifting.</summary>
     public IReadOnlyDictionary<string, IReadOnlyList<TierComposition>>? CategoryTiers { get; set; }
 
-    /// <summary>What is written around every single value of a category.</summary>
+    /// <summary>What is written around every single value of a category, keyed by category id, as opposed to once around all of them. A category whose values each carry a marker of their own is written by a field that declares <c>each</c>, and the marker belongs to the value rather than to the list: a surface placing three values with a separator between them writes the affix three times and the separator twice. A category absent from the map writes its values bare. Unconditional by construction. Unlike the format's own <c>prefix</c> and <c>suffix</c>, which are parts that may each sit behind a condition and are published only where they do not, <c>each</c> is two plain strings with nowhere for a condition to be written, so nothing here is left out.</summary>
     public IReadOnlyDictionary<string, EachAffix>? CategoryEach { get; set; }
 
     /// <summary>Headings this format writes, paired with the lists they head.</summary>
     public IReadOnlyList<FormatHeaderAssociation>? Headers { get; set; }
 
-    /// <summary>The encoding, or null when the format is plain text.</summary>
+    /// <summary>Encoding. Absent means plain text.</summary>
     public FormatSyntax? Syntax { get; set; }
 
-    /// <summary>The view part of <see cref="Id"/>, unescaped, for a scheme that declares surfaces. This names an output, not a concept spelling; that is <see cref="View"/>. Null for a scheme whose formats are its outputs.</summary>
+    /// <summary>The view part of <c>id</c>, for a scheme that declares <c>render.surfaces</c>. It holds the plain view id, not the percent-encoded form <c>id</c> carries. Not a concept spelling view; that is <c>view</c>. Absent for a scheme whose formats are its outputs.</summary>
     public string? OutputView { get; set; }
 
-    /// <summary>For a scheme that declares surfaces, the roles this view is its surface's default for: a marking of each listed role is written in this view when a request names no output. Empty on the surface's other views. Null for a scheme whose formats are its outputs, which has the one default its summary reports.</summary>
+    /// <summary>For a scheme that declares <c>render.surfaces</c>, the roles this view is its surface's default for: the roles a marking is written in this view for when a request names none. A surface whose <c>default</c> is one view id lists both roles on that view. A surface with a default per role lists <c>whole</c> on the whole's view and <c>part</c> on the part's, both on one view when they are the same. Empty on the surface's other views, so a picker filling a part field finds the part default on any surface. Absent for a scheme whose formats are its outputs, which has one default, <c>defaultRenderFormat</c>.</summary>
     public IReadOnlyList<StructuralRole>? DefaultFor { get; set; }
 
-    /// <summary>For a scheme that declares surfaces, the role of the markings this view is a view of. Null for a view with no role, and for a scheme whose formats are its outputs.</summary>
+    /// <summary>For a scheme that declares <c>render.surfaces</c>, the role of the markings this view is a view of, as the view declares it. Text read as this view is a marking of this role. Absent for a view with no role, and for a scheme whose formats are its outputs.</summary>
     public StructuralRole? Role { get; set; }
 }
 
@@ -1539,24 +1539,24 @@ public sealed record FormatView
 public sealed record TierComposition
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="tier">The tier this step writes.</param>
-    /// <param name="attachedBy">The text that joins a concept of this tier to the one it belongs to.</param>
+    /// <param name="tier">The tier label this entry governs.</param>
+    /// <param name="attachedBy">What attaches this tier level to the one it composes with.</param>
     public TierComposition(string tier, string attachedBy)
     {
         Tier = tier ?? throw new ArgumentNullException(nameof(tier));
         AttachedBy = attachedBy ?? throw new ArgumentNullException(nameof(attachedBy));
     }
 
-    /// <summary>The tier this step writes.</summary>
+    /// <summary>The tier label this entry governs.</summary>
     public string Tier { get; }
 
-    /// <summary>The text that joins a concept of this tier to the one it belongs to.</summary>
+    /// <summary>What attaches this tier level to the one it composes with.</summary>
     public string AttachedBy { get; }
 
-    /// <summary>The concept view this tier is written in, when it differs.</summary>
+    /// <summary>View for the composed token's child; falls back to the field's view.</summary>
     public string? View { get; set; }
 
-    /// <summary>The view the owning concept is written in when this tier attaches to it.</summary>
+    /// <summary>View for the composed token's head; falls back to the field's view.</summary>
     public string? HeadView { get; set; }
 }
 
@@ -1574,10 +1574,10 @@ public sealed record EachAffix
 public sealed record FormatHeaderAssociation
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="concept">The heading concept.</param>
-    /// <param name="headerCategory">The category the heading concept belongs to.</param>
+    /// <param name="concept">The concept written as the heading.</param>
+    /// <param name="headerCategory">The category the heading concept is asserted in.</param>
     /// <param name="category">The category whose values the heading introduces.</param>
-    /// <param name="position">Whether the heading comes before or after the list.</param>
+    /// <param name="position">Whether the heading is written before or after the values it heads.</param>
     public FormatHeaderAssociation(string concept, string headerCategory, string category, FormatHeaderPosition position)
     {
         Concept = concept ?? throw new ArgumentNullException(nameof(concept));
@@ -1586,16 +1586,16 @@ public sealed record FormatHeaderAssociation
         Position = position;
     }
 
-    /// <summary>The heading concept.</summary>
+    /// <summary>The concept written as the heading.</summary>
     public string Concept { get; }
 
-    /// <summary>The category the heading concept belongs to.</summary>
+    /// <summary>The category the heading concept is asserted in.</summary>
     public string HeaderCategory { get; }
 
     /// <summary>The category whose values the heading introduces.</summary>
     public string Category { get; }
 
-    /// <summary>Whether the heading comes before or after the list.</summary>
+    /// <summary>Whether the heading is written before or after the values it heads.</summary>
     public FormatHeaderPosition Position { get; }
 }
 
