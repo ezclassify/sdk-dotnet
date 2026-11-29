@@ -186,6 +186,7 @@ struct EzClassify.AuditVerdict : System.IEquatable<EzClassify.AuditVerdict>
   property public static EzClassify.AuditVerdict Mixed { get; }
   property public static EzClassify.AuditVerdict Pass { get; }
   property public static EzClassify.AuditVerdict ProceduralGap { get; }
+  property public static EzClassify.AuditVerdict Unmarked { get; }
 
 class sealed EzClassify.AuditWhole : System.IEquatable<EzClassify.AuditWhole>
   ctor public .ctor(System.String marking, System.Int32 start, System.Int32 end, System.String offsetEncoding)

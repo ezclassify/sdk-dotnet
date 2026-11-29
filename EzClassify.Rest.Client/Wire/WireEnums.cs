@@ -363,6 +363,7 @@ public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<Audit
     private const string MixedValue = "mixed";
     private const string InadequateCoverageValue = "inadequate-coverage";
     private const string ProceduralGapValue = "procedural-gap";
+    private const string UnmarkedValue = "unmarked";
 
     private readonly string? _value;
 
@@ -371,7 +372,7 @@ public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<Audit
     /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
     public AuditVerdict(string value) => _value = value ?? throw new ArgumentNullException(nameof(value));
 
-    /// <summary>Every part is adequately covered by the whole marking.</summary>
+    /// <summary>Markings are present, every one is valid as written, the whole covers its parts, and nothing the scheme requires is missing.</summary>
     public static AuditVerdict Pass { get; } = new(PassValue);
 
     /// <summary>Some parts pass and some fail.</summary>
@@ -383,8 +384,14 @@ public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<Audit
     /// <summary>A procedural requirement (e.g. a missing whole marking) failed.</summary>
     public static AuditVerdict ProceduralGap { get; } = new(ProceduralGapValue);
 
+    /// <summary>
+    /// The document carries no markings at all, read or unread, whatever the scheme requires.
+    /// What an unmarked document is, and what happens to it, is the caller's decision.
+    /// </summary>
+    public static AuditVerdict Unmarked { get; } = new(UnmarkedValue);
+
     /// <summary>Whether this version of the SDK declares the token. False for a value a newer server sent.</summary>
-    public bool IsKnown => _value is PassValue or MixedValue or InadequateCoverageValue or ProceduralGapValue;
+    public bool IsKnown => _value is PassValue or MixedValue or InadequateCoverageValue or ProceduralGapValue or UnmarkedValue;
 
     /// <summary>Decode a token a caller supplies; only a declared audit verdict is accepted.</summary>
     /// <param name="value">The wire token.</param>
