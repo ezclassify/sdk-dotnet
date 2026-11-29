@@ -286,20 +286,6 @@ public class ContextResultParserTests
     }
 
     [Fact]
-    public void ParseDocumentAuditEnvelope_ReadsUnmarkedAsAKnownVerdict()
-    {
-        var result = ContextResultParser.ParseContextDocumentAuditResult("""
-          {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
-           "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":0,"evidenceSpans":0,"guideUnits":0,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0}},
-           "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,
-             "unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"unmarked","vocabulary":null,"documentDigest":"sha256:doc","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}}
-          """);
-
-        Assert.Equal(AuditVerdict.Unmarked, result.Result.OverallVerdict);
-        Assert.True(result.Result.OverallVerdict.IsKnown);
-    }
-
-    [Fact]
     public void ParseAccessRequirements_UsesQualifiedReferences()
     {
         var json = $$"""

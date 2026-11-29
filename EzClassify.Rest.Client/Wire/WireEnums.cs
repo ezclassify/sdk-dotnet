@@ -360,9 +360,9 @@ public readonly struct FixAction : IEquatable<FixAction>, IWireToken<FixAction>
 public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<AuditVerdict>
 {
     private const string PassValue = "pass";
-    private const string MixedValue = "mixed";
     private const string InadequateCoverageValue = "inadequate-coverage";
     private const string ProceduralGapValue = "procedural-gap";
+    private const string MixedValue = "mixed";
     private const string UnmarkedValue = "unmarked";
 
     private readonly string? _value;
@@ -375,23 +375,24 @@ public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<Audit
     /// <summary>Markings are present, every one is valid as written, the whole covers its parts, and nothing the scheme requires is missing.</summary>
     public static AuditVerdict Pass { get; } = new(PassValue);
 
-    /// <summary>Some parts pass and some fail.</summary>
-    public static AuditVerdict Mixed { get; } = new(MixedValue);
-
-    /// <summary>The whole marking does not cover every part.</summary>
+    /// <summary>A marking is not valid as written, or the whole does not cover its parts.</summary>
     public static AuditVerdict InadequateCoverage { get; } = new(InadequateCoverageValue);
 
-    /// <summary>A procedural requirement (e.g. a missing whole marking) failed.</summary>
+    /// <summary>The markings are valid, and the document misses a marking or a step.</summary>
     public static AuditVerdict ProceduralGap { get; } = new(ProceduralGapValue);
 
+    /// <summary>Both of the two above: a marking is invalid or uncovered, and the document also misses a marking or a step.</summary>
+    public static AuditVerdict Mixed { get; } = new(MixedValue);
+
     /// <summary>
-    /// The document carries no markings at all, read or unread, whatever the scheme requires.
-    /// What an unmarked document is, and what happens to it, is the caller's decision.
+    /// The document carries no markings at all, not even an attempt that does not read. This is the same under every scheme
+    /// and says nothing about whether the scheme requires markings: <c>markingRequirements</c> and <c>proceduralFlags</c>
+    /// report that. What an unmarked document is, and what happens to it, is the caller's decision.
     /// </summary>
     public static AuditVerdict Unmarked { get; } = new(UnmarkedValue);
 
     /// <summary>Whether this version of the SDK declares the token. False for a value a newer server sent.</summary>
-    public bool IsKnown => _value is PassValue or MixedValue or InadequateCoverageValue or ProceduralGapValue or UnmarkedValue;
+    public bool IsKnown => _value is PassValue or InadequateCoverageValue or ProceduralGapValue or MixedValue or UnmarkedValue;
 
     /// <summary>Decode a token a caller supplies; only a declared audit verdict is accepted.</summary>
     /// <param name="value">The wire token.</param>
