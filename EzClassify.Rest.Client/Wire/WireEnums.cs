@@ -355,7 +355,10 @@ public readonly struct FixAction : IEquatable<FixAction>, IWireToken<FixAction>
     FixAction IWireToken<FixAction>.FromToken(string value) => new(value);
 }
 
-/// <summary>The overall verdict of a document audit.</summary>
+/// <summary>
+/// The overall verdict of a document audit. Every value describes the text the audit scanned: under a
+/// <c>scan-incomplete</c> limitation the rest of the document was not scanned.
+/// </summary>
 [JsonConverter(typeof(WireTokenJsonConverter<AuditVerdict>))]
 public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<AuditVerdict>
 {
@@ -381,7 +384,7 @@ public readonly struct AuditVerdict : IEquatable<AuditVerdict>, IWireToken<Audit
     /// <summary>The markings are valid, and the document misses a marking or a step.</summary>
     public static AuditVerdict ProceduralGap { get; } = new(ProceduralGapValue);
 
-    /// <summary>Both of the two above: a marking is invalid or uncovered, and the document also misses a marking or a step.</summary>
+    /// <summary>Both inadequate coverage and a procedural gap.</summary>
     public static AuditVerdict Mixed { get; } = new(MixedValue);
 
     /// <summary>
