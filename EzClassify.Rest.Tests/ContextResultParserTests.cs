@@ -123,11 +123,32 @@ public class ContextResultParserTests
         // The contract omits defaultRenderFormat when the scheme names no default.
         var summary = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Equal("acme", summary.Id);
         Assert.Null(summary.DefaultRenderFormat);
+    }
+
+    [Fact]
+    public void ParseSchemeSummary_ReadsASchemeWithNoParts()
+    {
+        var summary = ContextResultParser.ParseSchemeSummary("""
+            {"id":"acme","version":"1.0.0","name":"Acme","hasParts":false,
+             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+            """);
+
+        Assert.False(summary.HasParts);
+    }
+
+    [Fact]
+    public void ParseSchemeSummary_RefusesASummaryThatDoesNotStateWhetherThereAreParts()
+    {
+        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeSummary("""
+            {"id":"acme","version":"1.0.0","name":"Acme",
+             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+            """));
+        Assert.Contains("hasParts", refusal.Message);
     }
 
     [Fact]
@@ -137,11 +158,11 @@ public class ContextResultParserTests
         // member rather than answering with blank prose.
         var bare = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme",
-             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
         var described = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Null(bare.Description);
@@ -155,11 +176,11 @@ public class ContextResultParserTests
         // reports it as written, and omits it when the document declares none.
         var marked = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d","marking":"HIGH",
-             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
         var plain = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Equal("HIGH", marked.Marking);

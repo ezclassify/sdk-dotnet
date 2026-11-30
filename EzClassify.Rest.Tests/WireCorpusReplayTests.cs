@@ -287,6 +287,10 @@ public class WireCorpusReplayTests
             async c => await c.Scheme!.ValidateAsync("OPEN"),
             Check<ContextSchemeValidateResult>((r, body) =>
                 SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count))),
+        ["ctx-scheme-validate.part-role-without-parts"] = Ctx("ez-full", "ctx-scheme-validate.part-role-without-parts",
+            async c => await c.Scheme!.ValidateAsync("OPEN", contextJson: """{"role":"part"}""")),
+        ["ctx-scheme-validate.part-of-without-parts"] = Ctx("ez-full", "ctx-scheme-validate.part-of-without-parts",
+            async c => await c.Scheme!.ValidateAsync("OPEN", contextJson: """{"partOf":{"rendered":"OPEN"}}""")),
         ["ctx-scheme-apply-preset.ok"] = Ctx("ez-presets", "ctx-scheme-apply-preset.ok",
             async c => await c.Scheme!.ApplyPresetAsync("sensitive-preset"),
             Check<ContextSchemeValidateResult>((r, body) =>

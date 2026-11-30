@@ -794,7 +794,7 @@ public sealed record GuideNomination
     /// <param name="rule">Qualified rule nominated by the evidence.</param>
     /// <param name="evidence">Evidence occurrences supporting the nomination.</param>
     /// <param name="proposedAssertions">Assertions the rule would propose if accepted.</param>
-    /// <param name="origin">Nomination source; lexical evidence is never authoritative itself.</param>
+    /// <param name="origin">Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version. A nomination is by definition a rule's evidence matched in the document text, and the counts, determinations and advisory results that refer to nominations all mean lexical ones. A proposal from any other source (an analyst, an agent, a host) reaches the analyst as a manual selection with its own <c>proposalOrigin</c>. A new nomination source would change what this list means, so it would arrive as a new field, not as a new value here.</param>
     public GuideNomination(string findingId, string documentDigest, RuleReference rule, IReadOnlyList<ContentEvidenceSpan> evidence, IReadOnlyList<AssertionReference> proposedAssertions, string origin)
     {
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
@@ -820,7 +820,7 @@ public sealed record GuideNomination
     /// <summary>Assertions the rule would propose if accepted.</summary>
     public IReadOnlyList<AssertionReference> ProposedAssertions { get; }
 
-    /// <summary>Nomination source; lexical evidence is never authoritative itself.</summary>
+    /// <summary>Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version. A nomination is by definition a rule's evidence matched in the document text, and the counts, determinations and advisory results that refer to nominations all mean lexical ones. A proposal from any other source (an analyst, an agent, a host) reaches the analyst as a manual selection with its own <c>proposalOrigin</c>. A new nomination source would change what this list means, so it would arrive as a new field, not as a new value here.</summary>
     public string Origin { get; }
 
     /// <summary>Rule-authored explanation for the nomination.</summary>
