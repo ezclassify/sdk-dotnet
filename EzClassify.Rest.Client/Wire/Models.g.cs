@@ -1,4 +1,4 @@
-// Code generated from json-schemas@a0a95bcd6b408714391af8ef6cdb990a8afd8edbc7acfc786e6d7ee569b7776a by gen.mjs@75f2fcb0c19a039775bfff57328b8295df0840efe327ff36e7f5a6965b31b13c. DO NOT EDIT.
+// Code generated from json-schemas@11d51e951ffd0c162163ad43538423e459ba26b0f69c48ae1a65b33ec5dfc79a by gen.mjs@75f2fcb0c19a039775bfff57328b8295df0840efe327ff36e7f5a6965b31b13c. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -349,7 +349,7 @@ public sealed record ValidateResult
     /// <param name="notices">The notices the scheme attaches to the concepts in <c>assertions</c>, collected the same way the notices operation collects them. Always present, empty when the marking carries none, so a consumer can read the field without checking that it exists.</param>
     /// <param name="rendered">The settled marking, in one string.</param>
     /// <param name="valid">True when the marking stands once the engine has settled it: read, repaired, completed by what the scheme's rules imply, and judged with no error left.</param>
-    /// <param name="warnings">Advisories that do not affect <c>valid</c>, such as a deprecated concept. On a process result whose fix paths were not all proven, this carries a notice whose <c>ruleId</c> is <c>_fixes_unproven</c>, as <c>ProcessResult.proposedFixes</c> describes.</param>
+    /// <param name="warnings">Advisories that do not affect <c>valid</c>, such as a deprecated concept.</param>
     public ValidateResult(IReadOnlyList<Change> appliedFixes, IReadOnlyList<Assertion> assertions, RenderAssessment assessment, IReadOnlyList<ValidationError> errors, bool inputWasValid, IReadOnlyList<Notice> notices, string rendered, bool valid, IReadOnlyList<Warning> warnings)
     {
         AppliedFixes = appliedFixes ?? throw new ArgumentNullException(nameof(appliedFixes));
@@ -387,7 +387,7 @@ public sealed record ValidateResult
     /// <summary>True when the marking stands once the engine has settled it: read, repaired, completed by what the scheme's rules imply, and judged with no error left.</summary>
     public bool Valid { get; }
 
-    /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept. On a process result whose fix paths were not all proven, this carries a notice whose <c>ruleId</c> is <c>_fixes_unproven</c>, as <c>ProcessResult.proposedFixes</c> describes.</summary>
+    /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
 
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
@@ -411,7 +411,7 @@ public sealed record ProcessResult
     /// <param name="rendered">The settled marking, in one string.</param>
     /// <param name="renders">The outputs the request named in <c>outputs</c>, one entry each, keyed by output address. Empty when the request named none.</param>
     /// <param name="valid">True when the marking stands once the engine has settled it: read, repaired, completed by what the scheme's rules imply, and judged with no error left.</param>
-    /// <param name="warnings">Advisories that do not affect <c>valid</c>, such as a deprecated concept. On a process result whose fix paths were not all proven, this carries a notice whose <c>ruleId</c> is <c>_fixes_unproven</c>, as <c>ProcessResult.proposedFixes</c> describes.</param>
+    /// <param name="warnings">Advisories that do not affect <c>valid</c>, such as a deprecated concept.</param>
     public ProcessResult(IReadOnlyList<Change> appliedFixes, IReadOnlyList<Assertion> assertions, RenderAssessment assessment, IReadOnlyList<ValidationError> errors, bool inputWasValid, IReadOnlyList<Notice> notices, IReadOnlyList<Fix> proposedFixes, string rendered, IReadOnlyDictionary<string, RenderResult> renders, bool valid, IReadOnlyList<Warning> warnings)
     {
         AppliedFixes = appliedFixes ?? throw new ArgumentNullException(nameof(appliedFixes));
@@ -457,7 +457,7 @@ public sealed record ProcessResult
     /// <summary>True when the marking stands once the engine has settled it: read, repaired, completed by what the scheme's rules imply, and judged with no error left.</summary>
     public bool Valid { get; }
 
-    /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept. On a process result whose fix paths were not all proven, this carries a notice whose <c>ruleId</c> is <c>_fixes_unproven</c>, as <c>ProcessResult.proposedFixes</c> describes.</summary>
+    /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
 
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
@@ -613,9 +613,6 @@ public sealed record ScanLimits
 
     /// <summary>The ceiling that stopped the scan, when one did.</summary>
     public RecognitionLimit? LimitHit { get; set; }
-
-    /// <summary>Whether the per-document region cap was reached.</summary>
-    public bool? RegionsCapped { get; set; }
 }
 
 /// <summary>A wrapped mark a scan found but could not read.</summary>
