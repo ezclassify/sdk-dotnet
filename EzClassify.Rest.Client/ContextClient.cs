@@ -601,9 +601,11 @@ public sealed class ContextSchemeOps
     // no engine run to resolve, so there is no resolution block to report.
     //
     // Each is read once and then held as connection state beside the Context
-    // description, at the concrete version that description names. ClearCache
-    // does not drop them and they never expire; a response naming a different
-    // resolved composition does, and the next read goes to the server again.
+    // description, always at a concrete version: a pinned binding's own, or
+    // the one the held description names. Concurrent first reads share one
+    // request. ClearCache does not drop them and they never expire; a response
+    // naming a different resolved composition does, and the next read goes to
+    // the server again.
     //
     // Like the operations, each reads the scheme this view is bound to. There
     // is no layers parameter on this surface: the layers belong to the context.
@@ -705,10 +707,10 @@ public sealed class ContextGuideOps
 
     /// <summary>Scan free text for guide rule matches. Pass <paramref name="guideId"/> to narrow to one guide.</summary>
     /// <param name="text">Free text to scan for guide rule matches.</param>
-    /// <param name="guideId">Optional guide id; omitted, every guide in the Context is considered.</param>
+    /// <param name="guideId">Optional guide id, sent as given; omitted, every guide in the Context is considered.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying every rule match found.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
     public async Task<ContextGuideScanResult> ScanAsync(
         string text,
         string? guideId = null,
@@ -721,11 +723,11 @@ public sealed class ContextGuideOps
     }
 
     /// <summary>Evaluate a guide with the given rule selection.</summary>
-    /// <param name="guideId">Guide to evaluate.</param>
+    /// <param name="guideId">Guide to evaluate, sent as given.</param>
     /// <param name="selectedRuleIds">Rules the analyst selected.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the evaluation result.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
     public async Task<ContextGuideEvaluationResult> EvaluateAsync(
         string guideId,
         IEnumerable<string> selectedRuleIds,
@@ -744,12 +746,12 @@ public sealed class ContextGuideOps
     /// Each guide evaluates the rules selected from it, with its own dependencies
     /// and overrides, and the outcomes are rolled up per target scheme.
     /// </summary>
-    /// <param name="selections">The selected rules, each with its guide.</param>
+    /// <param name="selections">The selected rules, each with its guide. Each guide id is sent as given.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the combined evaluation result.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="selections"/> is null.</exception>
-    /// <exception cref="ArgumentException">A selection is null, or its guide or rule id is empty.</exception>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
+    /// <exception cref="ArgumentException">A selection is null, or its rule id is empty.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A selection naming a guide the Context does not hold is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
     public async Task<ContextGuideEvaluationResult> EvaluateManyAsync(
         IEnumerable<GuideRuleSelection> selections,
         CancellationToken cancellationToken = default)
@@ -760,8 +762,6 @@ public sealed class ContextGuideOps
         {
             if (selection is null)
                 throw new ArgumentException("A selection must not be null.", nameof(selections));
-            if (string.IsNullOrWhiteSpace(selection.GuideId))
-                throw new ArgumentException("A selection's guide id must not be empty.", nameof(selections));
             if (string.IsNullOrWhiteSpace(selection.RuleId))
                 throw new ArgumentException("A selection's rule id must not be empty.", nameof(selections));
             wire.Add(new { guideId = selection.GuideId, ruleId = selection.RuleId });
@@ -777,12 +777,13 @@ public sealed class ContextGuideOps
     /// Build a render-ready structural view of a guide (defaults to the first
     /// when <paramref name="guideId"/> is omitted). The answer is cached like
     /// the other read operations: held for the life of the composition on a
-    /// pinned binding, and for five minutes otherwise.
+    /// pinned binding, and for five minutes otherwise. A not-found answer is
+    /// not cached, so the next call asks again.
     /// </summary>
-    /// <param name="guideId">Optional guide id, sent as <c>?guideId=</c>; omitted, the first guide in the Context is used.</param>
+    /// <param name="guideId">Optional guide id, sent as given in <c>?guideId=</c>, a blank one included; omitted (null), the first guide in the Context is used.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the structural view.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>; it never falls back to the first guide.</exception>
     public async Task<ContextGuideViewResult> ViewAsync(string? guideId = null, CancellationToken cancellationToken = default)
     {
         var path = guideId is null ? "guide/view" : "guide/view?guideId=" + Uri.EscapeDataString(guideId);

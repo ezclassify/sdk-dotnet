@@ -684,6 +684,7 @@ enum EzClassify.EzClassifyClientErrorKind
   WorkLimit = 3
   Unavailable = 4
   Deadline = 5
+  GuideNotFound = 6
 
 class sealed EzClassify.EzClassifyClientException : System.Exception, System.Runtime.Serialization.ISerializable
   ctor public .ctor(System.String message)

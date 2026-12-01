@@ -16,10 +16,10 @@ namespace EzClassify.Tests;
 /// The wait a rate-limited caller is told to observe.
 ///
 /// The contract answers 429 from ahead of every route, with the wait in
-/// seconds in a <c>Retry-After</c> header and in the body's <c>retryAfter</c>.
-/// The client never waits or retries by itself, so the one thing it owes the
-/// caller is that wait, on the exception, from whichever place the server put
-/// it. The stub answers are built from what the vendored contract declares for
+/// seconds in a <c>Retry-After</c> header and in the body's <c>retryAfter</c>,
+/// and a busy 503 with the header alone. The client never waits or retries by
+/// itself, so the one thing it owes the caller is that wait, on the exception,
+/// read from where the contract puts it for that status and nowhere else. The stub answers are built from what the vendored contract declares for
 /// that response, so a contract that moves the header or the field fails here.
 /// </summary>
 public class RateLimitContractTests
@@ -145,6 +145,49 @@ public class RateLimitContractTests
         Assert.Equal(400, error.StatusCode);
         Assert.Equal("INVALID_INPUT", error.Code);
         Assert.Equal("query: verbose", error.Detail);
+        Assert.Null(error.RetryAfter);
+    }
+
+    // A 503 names its wait in the header alone; its body has no retryAfter
+    // member of its own, so one there is not read.
+    [Fact]
+    public async Task ABusyAnswer_ReportsTheHeaderWait()
+    {
+        var handler = new StubHandler(HttpStatusCode.ServiceUnavailable, """{"error":"busy","retryAfter":99}""");
+        handler.Configure = response => response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
+
+        Assert.Equal(EzClassifyClientErrorKind.Unavailable, error.Kind);
+        Assert.Equal(TimeSpan.FromSeconds(5), error.RetryAfter);
+    }
+
+    [Fact]
+    public async Task ABusyAnswerWithoutTheHeader_IgnoresABodyWait()
+    {
+        using var client = Client(new StubHandler(HttpStatusCode.ServiceUnavailable, """{"error":"busy","retryAfter":99}"""));
+
+        var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
+
+        Assert.Null(error.RetryAfter);
+    }
+
+    // Only 429 and 503 carry a wait; a header or body member on any other
+    // status names none.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.GatewayTimeout)]
+    [InlineData(HttpStatusCode.RequestEntityTooLarge)]
+    public async Task AnyOtherStatus_ReportsNoWait(HttpStatusCode status)
+    {
+        var handler = new StubHandler(status, """{"error":"refused","retryAfter":99}""");
+        handler.Configure = response => response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
+        using var client = Client(handler);
+
+        var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
+
+        Assert.Equal((int)status, error.StatusCode);
         Assert.Null(error.RetryAfter);
     }
 

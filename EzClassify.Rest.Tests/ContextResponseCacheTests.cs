@@ -275,11 +275,11 @@ public class ContextResponseCacheTests
     [Fact]
     public async Task PendingRequestRemainsSharedPastItsTtl()
     {
-        var cache = new ContextResponseCache();
+        var cache = new ContextResponseCache(new BindingGeneration());
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        async Task<string> Call(CancellationToken _)
+        async Task<string> Call(RequestScope _)
         {
             if (Interlocked.Increment(ref calls) == 1)
             {
@@ -307,15 +307,15 @@ public class ContextResponseCacheTests
     [Fact]
     public async Task OneCallerCancellationLeavesSharedWireRequestRunning()
     {
-        var cache = new ContextResponseCache();
+        var cache = new ContextResponseCache(new BindingGeneration());
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var calls = 0;
-        async Task<string> Call(CancellationToken token)
+        async Task<string> Call(RequestScope scope)
         {
             Interlocked.Increment(ref calls);
             entered.SetResult(true);
-            await release.Task.WaitAsync(token);
+            await release.Task.WaitAsync(scope.Token);
             return "answer";
         }
 
@@ -333,15 +333,15 @@ public class ContextResponseCacheTests
     [Fact]
     public async Task LastCallerCancellationAbortsWireRequest()
     {
-        var cache = new ContextResponseCache();
+        var cache = new ContextResponseCache(new BindingGeneration());
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var wireCanceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var source = new CancellationTokenSource();
         var call = cache.GetAsync("same", TimeSpan.FromMinutes(1), true,
-            async (CancellationToken token) =>
+            async (RequestScope scope) =>
             {
                 entered.SetResult(true);
-                try { await Task.Delay(Timeout.Infinite, token); }
+                try { await Task.Delay(Timeout.Infinite, scope.Token); }
                 catch (OperationCanceledException) { wireCanceled.SetResult(true); throw; }
                 return "unreachable";
             }, source.Token);

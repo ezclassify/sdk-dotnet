@@ -51,6 +51,8 @@ internal static class CachePlanCalls
         ["access.describeAllAccessRules|ctx-access-rules.ok"] = async (c, ct, _, _) => Of(await c.Access!.RulesAsync(ct)),
         ["scheme.buildSchemeView|ctx-scheme-view.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.ViewAsync(ct)),
         ["guide.buildGuideView|ctx-guide-view.ok"] = async (c, ct, _, _) => Of(await c.Guide!.ViewAsync(cancellationToken: ct)),
+        ["guide.buildGuideView|ctx-guide-view.unknown-guide"] = async (c, ct, _, _) => Of(await c.Guide!.ViewAsync("no-such-guide", ct)),
+        ["guide.buildGuideView|ctx-guide-view.blank-guide"] = async (c, ct, _, _) => Of(await c.Guide!.ViewAsync("", ct)),
 
         // -- decisions -----------------------------------------------------------
         ["access.check|ctx-access-check.assertions"] = async (c, ct, _, context) => Of(await c.Access!.CheckAsync(new[] { Open }, Clearance, context, cancellationToken: ct)),

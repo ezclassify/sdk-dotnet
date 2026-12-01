@@ -1856,16 +1856,22 @@ public class ContextClientTests
         }
     }
 
+    // The server answers a blank guide id; the client sends it as given.
     [Fact]
-    public async Task GuideEvaluateMany_RefusesABlankGuideBeforeSending()
+    public async Task GuideEvaluateMany_SendsABlankGuideAsGiven()
     {
-        var (client, handler) = await CtxClientFactory.ConnectAsync(new Dictionary<string, (HttpStatusCode, string)>());
+        var routes = new Dictionary<string, (HttpStatusCode, string)>
+        {
+            ["/guide/evaluate"] = (HttpStatusCode.NotFound, """{"error":"Guide not found in context: ","code":"guide_not_found"}"""),
+        };
+        var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            var sent = handler.Requests.Count;
-            await Assert.ThrowsAsync<ArgumentException>(() =>
+            var refusal = await Assert.ThrowsAsync<EzClassifyClientException>(() =>
                 client.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: " ", ruleId: "r2") }));
-            Assert.Equal(sent, handler.Requests.Count);
+            Assert.Equal(EzClassifyClientErrorKind.GuideNotFound, refusal.Kind);
+            var (_, _, body) = handler.Requests[^1];
+            Assert.Equal("""{"selections":[{"guideId":" ","ruleId":"r2"}]}""", body);
         }
     }
 

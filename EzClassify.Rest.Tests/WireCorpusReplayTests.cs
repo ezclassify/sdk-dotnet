@@ -412,6 +412,10 @@ public class WireCorpusReplayTests
             async c => await c.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: "ez-test", ruleId: "rule-sensitive") })),
         ["ctx-guide-view.by-id"] = Ctx("ez-full", "ctx-guide-view.by-id",
             async c => await c.Guide!.ViewAsync("ez-test")),
+        ["ctx-guide-view.unknown-guide"] = Ctx("ez-full", "ctx-guide-view.unknown-guide",
+            async c => await c.Guide!.ViewAsync("no-such-guide")),
+        ["ctx-guide-view.blank-guide"] = Ctx("ez-full", "ctx-guide-view.blank-guide",
+            async c => await c.Guide!.ViewAsync("")),
         ["ctx-guide-view.ok"] = Ctx("ez-full", "ctx-guide-view.ok",
             async c => await c.Guide!.ViewAsync(),
             Check<ContextGuideViewResult>((view, body) =>
@@ -544,7 +548,7 @@ public class WireCorpusReplayTests
             if (recorded.HasRequestBody && recorded.RequestBody is null) body = JsonSerializer.SerializeToElement<object?>(null);
             var response = await Assert.IsAssignableFrom<Task<string>>(send.Invoke(client, new object?[]
             {
-                new HttpMethod(recorded.Method), recorded.Target.TrimStart('/'), body, CancellationToken.None,
+                new HttpMethod(recorded.Method), recorded.Target.TrimStart('/'), body, CancellationToken.None, null,
             }));
             return JsonNode.Parse(response);
         }, null, Seam: seam);
@@ -670,6 +674,8 @@ public class WireCorpusReplayTests
             if (recorded.ResponseBody?["code"] is JsonValue code)
                 Assert.Equal(code.GetValue<string>(), refusal.Code);
             Assert.Equal(recorded.ResponseBody?["detail"]?.GetValue<string>(), refusal.Detail);
+            if (refusal.Code == "guide_not_found")
+                Assert.Equal(EzClassifyClientErrorKind.GuideNotFound, refusal.Kind);
             if (refusal.Code == "WORK_LIMIT")
             {
                 Assert.Equal(EzClassifyClientErrorKind.WorkLimit, refusal.Kind);

@@ -88,12 +88,15 @@ public sealed class EzClassifyClient : IDisposable
     private readonly TimeSpan _requestTimeout;
     private readonly bool _ownsClient;
     private readonly RestClientCredentials _credentials;
-    private readonly ContextResponseCache _responseCache = new();
+    // One generation for both caches below: a composition move starts a new one
+    // and empties both under its lock.
+    private readonly BindingGeneration _generation = new();
+    private readonly ContextResponseCache _responseCache;
     // Connection state: what the client holds about the Context it is bound to,
     // apart from operation results: the description and the scheme resources.
     // ClearCache leaves it alone, and it has no lifetime of its own. It is
     // dropped only when the composition moves.
-    private readonly ContextResponseCache _connectionState = new();
+    private readonly ContextResponseCache _connectionState;
     private readonly bool _cacheEnabled = true;
     private int _versionWarnEmitted;
 
@@ -105,6 +108,8 @@ public sealed class EzClassifyClient : IDisposable
     private readonly string? _contextId;
     private readonly string? _ctxVersionSegment;
     private string? _resolvedVersion;
+    // The composition the binding's answers name. Read and written under the
+    // generation's lock.
     private string? _composition;
 
     /// <summary>
@@ -129,7 +134,7 @@ public sealed class EzClassifyClient : IDisposable
     // joined the in-flight entry.
     internal Func<DateTimeOffset> CacheClock { set => _responseCache.Clock = value; }
 
-    internal int PendingCacheCallers => _responseCache.PendingCallers;
+    internal int PendingCacheCallers => _responseCache.PendingCallers + _connectionState.PendingCallers;
 
     // The whole-request deadline this client settled on when it was built.
     internal TimeSpan RequestTimeout => _requestTimeout;
@@ -275,6 +280,8 @@ public sealed class EzClassifyClient : IDisposable
     {
         if (http is null) throw new ArgumentNullException("httpClient");
         _requestTimeout = RequestTimeoutOf(http, defaultRequestTimeout);
+        _responseCache = new ContextResponseCache(_generation);
+        _connectionState = new ContextResponseCache(_generation);
         _http = http;
         _ownsClient = ownsClient;
         _credentials = credentials ?? RestClientCredentials.None;
@@ -300,6 +307,8 @@ public sealed class EzClassifyClient : IDisposable
         RefuseDotSegment(contextId, nameof(contextId));
         RefuseDotSegment(versionSegment, "version");
         _requestTimeout = RequestTimeoutOf(http, DefaultRequestTimeout);
+        _responseCache = new ContextResponseCache(_generation);
+        _connectionState = new ContextResponseCache(_generation);
         _http = http;
         _ownsClient = ownsClient;
         _credentials = credentials ?? RestClientCredentials.None;
@@ -543,27 +552,30 @@ public sealed class EzClassifyClient : IDisposable
             "context.describe",
             ttl: TimeSpan.Zero,
             pinned: true,
-            async shared => ContextResultParser.ParseContextDescription(
-                await SendCoreAsync(HttpMethod.Get, path, body: null, shared).ConfigureAwait(false)),
+            async scope => ContextResultParser.ParseContextDescription(
+                await SendCoreAsync(HttpMethod.Get, path, body: null, scope.Token, scope).ConfigureAwait(false)),
             cancellationToken);
     }
 
     // A scheme resource read, held as connection state beside the description.
-    // It is sent at the concrete version the held description names, never at
-    // latest, so a resource and the description it sits beside always come
-    // from one composition. Parsing runs inside the held call, so a malformed
-    // answer is not held. A composition move clears the connection state, and
-    // a read still in flight then is not installed: its entry is already gone.
+    // It is always sent at a concrete version, never at latest. A pinned
+    // binding names that version itself, so the read needs no description. A
+    // latest or token-defaulted binding takes the version the held description
+    // names, reading the description first when none is held. Parsing runs
+    // inside the held call, so a malformed answer is not held, and the answer
+    // is held only in the generation it belongs to.
     internal Task<T> ResourceAsync<T>(string opPath, Func<string, T> parse, CancellationToken cancellationToken) =>
         _connectionState.GetAsync(
             "resource|" + opPath,
             ttl: TimeSpan.Zero,
             pinned: true,
-            async shared =>
+            async scope =>
             {
-                var description = await DescribeContextAsync(shared).ConfigureAwait(false);
-                var path = $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(description.Version)}/{opPath}";
-                return parse(await SendCoreAsync(HttpMethod.Get, path, body: null, shared).ConfigureAwait(false));
+                var version = Pinned
+                    ? _ctxVersionSegment!
+                    : (await DescribeContextAsync(scope.Token).ConfigureAwait(false)).Version;
+                var path = $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(version)}/{opPath}";
+                return parse(await SendCoreAsync(HttpMethod.Get, path, body: null, scope.Token, scope).ConfigureAwait(false));
             },
             cancellationToken);
 
@@ -709,10 +721,6 @@ public sealed class EzClassifyClient : IDisposable
     internal Task<string> PostCtxAsync(string opPath, object body, CancellationToken cancellationToken)
         => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), body, cancellationToken);
 
-    /// <summary>GET a context op (query already appended to <paramref name="opPathWithQuery"/>) and return the response body.</summary>
-    internal Task<string> GetCtxAsync(string opPathWithQuery, CancellationToken cancellationToken)
-        => SendCoreAsync(HttpMethod.Get, BuildCtxOpPath(opPathWithQuery), body: null, cancellationToken);
-
     private sealed class SerializedJsonBody
     {
         public SerializedJsonBody(string json) => Json = json;
@@ -726,7 +734,7 @@ public sealed class EzClassifyClient : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var json = JsonSerializer.Serialize(body);
         return CachedCtxAsync(operation, opPath, json, parse, cancellationToken,
-            shared => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), new SerializedJsonBody(json), shared));
+            (token, scope) => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), new SerializedJsonBody(json), token, scope));
     }
 
     internal Task<T> CachedGetCtxAsync<T>(
@@ -734,7 +742,7 @@ public sealed class EzClassifyClient : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         return CachedCtxAsync(operation, opPath, "null", parse, cancellationToken,
-            shared => GetCtxAsync(opPath, shared));
+            (token, scope) => SendCoreAsync(HttpMethod.Get, BuildCtxOpPath(opPath), body: null, token, scope));
     }
 
     /// <summary>POST a context op and parse the response; the result is never cached.</summary>
@@ -747,10 +755,10 @@ public sealed class EzClassifyClient : IDisposable
 
     private Task<T> CachedCtxAsync<T>(
         string operation, string opPath, string keyBody, Func<string, T> parse, CancellationToken caller,
-        Func<CancellationToken, Task<string>> send)
+        Func<CancellationToken, RequestScope?, Task<string>> send)
     {
         if (!_cacheEnabled)
-            return ParseAsync(send(caller), parse);
+            return ParseAsync(send(caller, null), parse);
         var ttl = operation switch
         {
             "scheme.scan" => TimeSpan.FromMinutes(2),
@@ -760,7 +768,7 @@ public sealed class EzClassifyClient : IDisposable
         var key = operation + "|ctx:" + _contextId + "@" + (_ctxVersionSegment ?? "") + "|" + opPath + "|"
             + ContextResponseCache.Canonicalize(keyBody);
         return _responseCache.GetAsync(key, ttl, Pinned,
-            async shared => parse(await send(shared).ConfigureAwait(false)), caller);
+            async scope => parse(await send(scope.Token, scope).ConfigureAwait(false)), caller);
     }
 
     private static async Task<T> ParseAsync<T>(Task<string> response, Func<string, T> parse) =>
@@ -780,12 +788,15 @@ public sealed class EzClassifyClient : IDisposable
     // Single transport shared by discovery, health, and context-bound
     // operations: JSON body, response disposal, cancellation, the request
     // deadline, and error mapping. One budget covers sending, the response
-    // headers and the whole body, so no stage gets a fresh timeout.
+    // headers and the whole body, so no stage gets a fresh timeout. A cached or
+    // held read passes its scope, which records the generation the request is
+    // sent in and whether its answer reported a composition move.
     private async Task<string> SendCoreAsync(
         HttpMethod method,
         string relativePath,
         object? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RequestScope? scope = null)
     {
         using var budget = new RequestBudget(relativePath, _requestTimeout, cancellationToken);
         using var request = new HttpRequestMessage(method, relativePath);
@@ -799,6 +810,11 @@ public sealed class EzClassifyClient : IDisposable
                 body is SerializedJsonBody serialized ? serialized.Json : JsonSerializer.Serialize(body),
                 Encoding.UTF8,
                 "application/json");
+        }
+
+        if (scope is not null)
+        {
+            lock (_generation.Gate) scope.Generation = _generation.Current;
         }
 
         HttpResponseMessage response;
@@ -819,7 +835,7 @@ public sealed class EzClassifyClient : IDisposable
             // subclass, cannot outlast the deadline either.
             var responseBody = await budget.RunAsync(token => response.Content.ReadAsStringAsync(token))
                 .ConfigureAwait(false);
-            CaptureResolution(response);
+            CaptureResolution(response, scope);
             if (!response.IsSuccessStatusCode)
             {
                 // A held answer must not outlive the server refusing this caller.
@@ -884,24 +900,33 @@ public sealed class EzClassifyClient : IDisposable
     }
 
     // Reads both resolution headers from every response, success or error.
-    // The composition is the only invalidation signal: an answer naming a
-    // different one than the client recorded drops every response entry and
-    // all connection state at once, before this response is delivered. A
+    // The composition is the only invalidation signal: an answer naming any
+    // composition other than the recorded one, an earlier one included, moves
+    // the binding. The move records the new composition, starts a new
+    // generation and drops every response entry and all connection state at
+    // once, before this response is delivered. The answer that reported the
+    // move belongs to the new generation, so a success is filed there. A
     // response without the header, such as a refusal sent before the Context
     // resolved, says nothing about the composition and changes nothing. The
     // resolved version is reported, never compared.
-    private void CaptureResolution(HttpResponseMessage response)
+    private void CaptureResolution(HttpResponseMessage response, RequestScope? scope)
     {
         var version = FirstHeader(response, "X-EzClassify-Resolved-Version");
         if (version is not null) Volatile.Write(ref _resolvedVersion, version);
         if (_contextId is null) return;
         var composition = FirstHeader(response, "X-EzClassify-Resolved-Composition");
         if (composition is null) return;
-        var previous = Interlocked.Exchange(ref _composition, composition);
-        if (previous is not null && !string.Equals(previous, composition, StringComparison.Ordinal))
+        lock (_generation.Gate)
         {
+            var previous = _composition;
+            _composition = composition;
+            if (previous is null || string.Equals(previous, composition, StringComparison.Ordinal)) return;
+            _generation.Current++;
             _responseCache.Clear();
             _connectionState.Clear();
+            if (scope is null) return;
+            scope.Generation = _generation.Current;
+            scope.ReportedMove = true;
         }
     }
 
@@ -959,6 +984,13 @@ public enum EzClassifyClientErrorKind
     /// raises <see cref="Other"/> with a <see cref="TimeoutException"/> inside.
     /// </summary>
     Deadline,
+
+    /// <summary>
+    /// 404 with code <c>guide_not_found</c>: the Context holds no guide with the
+    /// <c>guideId</c> the request named, a blank one included. It is not an
+    /// unknown Context or scheme, and it leaves every cached answer in place.
+    /// </summary>
+    GuideNotFound,
 }
 
 /// <summary>Thrown when the EzClassify REST API returns an error or cannot be reached.</summary>
@@ -990,12 +1022,14 @@ public sealed class EzClassifyClientException : Exception
 
     /// <summary>
     /// How long the server asks the caller to wait before sending another
-    /// request, or <c>null</c> when it named no wait. Every operation can answer
-    /// 429 when the rate limit is spent, with the wait in seconds in the
-    /// <c>Retry-After</c> header and in the body's <c>retryAfter</c>. The header
-    /// wins when both are present, and its HTTP-date form reads as the time left
-    /// until that date. The client never waits or retries by itself; honoring
-    /// this value, and for how long, is the caller's decision.
+    /// request, or <c>null</c> when it named no wait. It is read on two
+    /// statuses only. A 429, which every operation can answer when the rate
+    /// limit is spent, takes the <c>Retry-After</c> header and, when the header
+    /// is absent or unusable, the body's <c>retryAfter</c>. A 503 takes the
+    /// header alone. Every other status leaves it <c>null</c>. The header's
+    /// HTTP-date form reads as the time left until that date. The client never
+    /// waits or retries by itself; honoring this value, and for how long, is
+    /// the caller's decision.
     /// </summary>
     public TimeSpan? RetryAfter { get; }
 
@@ -1046,6 +1080,7 @@ public sealed class EzClassifyClientException : Exception
         (413, "WORK_LIMIT") => EzClassifyClientErrorKind.WorkLimit,
         (503, _) => EzClassifyClientErrorKind.Unavailable,
         (504, _) => EzClassifyClientErrorKind.Deadline,
+        (404, "guide_not_found") => EzClassifyClientErrorKind.GuideNotFound,
         _ => EzClassifyClientErrorKind.Other,
     };
 
@@ -1080,7 +1115,12 @@ public sealed class EzClassifyClientException : Exception
             }
         }
         catch (JsonException) { }
-        var retryAfter = FromHeader(retryHeader) ?? bodyRetryAfter;
+        var retryAfter = statusCode switch
+        {
+            429 => FromHeader(retryHeader) ?? bodyRetryAfter,
+            503 => FromHeader(retryHeader),
+            _ => null,
+        };
         // Prefer the server's own error vocabulary for the message and fall back
         // to a short body excerpt when the server sends neither field. The full
         // body always stays on ResponseBody so a caller logging Message keeps at
