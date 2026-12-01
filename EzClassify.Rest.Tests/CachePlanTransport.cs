@@ -30,9 +30,13 @@ internal sealed class CachePlanClock
 /// counts requests per case.
 ///
 /// <para>Matching takes the method, the path, the query as a set and the
-/// canonical body as recorded, with one allowance: the Context version path
-/// segment may carry the binding's version or the version the recording
-/// resolved to. Anything else is a miss, answered 404 and kept in
+/// canonical body as recorded, with the allowances CACHE-SEMANTICS.md gives for
+/// the Context version path segment. An operation or description request may
+/// carry the binding's version or the resolved one. A scheme resource read
+/// matches only at the resolved version, which is the recorded one until a
+/// scripted move names another. Under a token-defaulted binding an operation
+/// request carries no version segment and the description is read at
+/// <c>latest</c>. Anything else is a miss, answered 404 and kept in
 /// <see cref="Misses"/> so a plan fails with the request that went out.</para>
 ///
 /// <para>It also holds a matching request in flight until a plan releases it,
@@ -42,7 +46,12 @@ internal sealed class CachePlanClock
 internal sealed class CachePlanTransport : HttpMessageHandler
 {
     private const string VersionHeader = "x-ezclassify-resolved-version";
+    private const string CompositionHeader = "x-ezclassify-resolved-composition";
     private static readonly Regex VersionSegment = new(@"^(/v1/ctx/[^/?]+/)([^/?]+)(?=/|\?|$)", RegexOptions.Compiled);
+    private static readonly Regex ContextTarget = new(@"^/v1/ctx/([^/?]+)(?:/([^?]*))?(\?.*)?$", RegexOptions.Compiled);
+    // The first path segment of every operation route under a Context binding.
+    private static readonly IReadOnlySet<string> OperationRoots =
+        new HashSet<string>(StringComparer.Ordinal) { "scheme", "access", "guide", "crosswalk", "document" };
 
     private sealed class Held
     {
@@ -51,29 +60,36 @@ internal sealed class CachePlanTransport : HttpMessageHandler
     }
 
     private readonly WireCorpus _corpus;
-    private readonly IReadOnlySet<string> _versions;
+    private readonly string _binding;
+    private readonly string? _bindingVersion;
+    private readonly IReadOnlySet<string> _resourceRoutes;
     private readonly Dictionary<string, WireCase> _byKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _counts = new(StringComparer.Ordinal);
     private readonly HashSet<string> _gated = new(StringComparer.Ordinal);
     private readonly Dictionary<string, List<Held>> _held = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Queue<Func<WireCase, (int Status, string Body, IReadOnlyDictionary<string, string> Headers)>>> _scripted = new(StringComparer.Ordinal);
     private readonly object _gate = new();
+    private string _resolvedVersion = "";
     private string? _movedVersion;
+    private string? _movedComposition;
 
     /// <param name="corpus">The wire corpus every case id refers to.</param>
-    /// <param name="bindingVersion">The version segment the client puts in its paths.</param>
-    public CachePlanTransport(WireCorpus corpus, string bindingVersion)
+    /// <param name="binding">The plan's binding: <c>pinned</c>, <c>unpinned</c> or <c>token-defaulted</c>.</param>
+    /// <param name="bindingVersion">The version segment the client puts in its paths; null for a token-defaulted binding.</param>
+    /// <param name="resourceRoutes">The routes of the scheme resource reads, which match only at the resolved version.</param>
+    public CachePlanTransport(WireCorpus corpus, string binding, string? bindingVersion, IReadOnlySet<string> resourceRoutes)
     {
         _corpus = corpus;
-        var recorded = new HashSet<string>(StringComparer.Ordinal) { bindingVersion };
+        _binding = binding;
+        _bindingVersion = bindingVersion;
+        _resourceRoutes = resourceRoutes;
         foreach (var recordedCase in corpus.Cases)
         {
             var key = KeyOf(recordedCase);
             if (!_byKey.ContainsKey(key)) _byKey[key] = recordedCase;
-            var match = VersionSegment.Match(recordedCase.Target);
-            if (match.Success) recorded.Add(match.Groups[2].Value);
+            if (recordedCase.ResponseHeaders.TryGetValue(VersionHeader, out var resolved) && _resolvedVersion.Length == 0)
+                _resolvedVersion = resolved;
         }
-        _versions = recorded;
     }
 
     /// <summary>Requests that matched no recorded case.</summary>
@@ -85,7 +101,7 @@ internal sealed class CachePlanTransport : HttpMessageHandler
         get { lock (_gate) return _counts.Values.Sum() + Misses.Count; }
     }
 
-    /// <summary>Counts start once the client is built and connected; the connect probe is not part of any plan.</summary>
+    /// <summary>Start counting again. A plan counts from the connect only when its client block sets <c>countConnect</c>.</summary>
     public void ResetCounts()
     {
         lock (_gate)
@@ -156,28 +172,40 @@ internal sealed class CachePlanTransport : HttpMessageHandler
     }
 
     /// <summary>
-    /// Make every later response carry the version wherever the recorded bytes
+    /// Make every later response that carries the resolved-version header name
+    /// <paramref name="composition"/> in the resolved-composition header. With
+    /// a <paramref name="version"/>, also carry it wherever the recorded bytes
     /// name the resolved Context version: the header, the resolution's resolved
-    /// version and the version of a Context description.
+    /// version and the version of a Context description; scheme resource reads
+    /// then match only at it.
     /// </summary>
-    public void MoveResolvedVersion(string version)
+    public void MoveComposition(string composition, string? version)
     {
-        lock (_gate) _movedVersion = version;
+        lock (_gate)
+        {
+            _movedComposition = composition;
+            if (version is null) return;
+            _movedVersion = version;
+            _resolvedVersion = version;
+        }
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var target = request.RequestUri!.PathAndQuery;
         var bodyText = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-        var key = WireCorpus.MatchKey(
-            request.Method.Method, Normalize(target), bodyText is null ? null : JsonNode.Parse(bodyText), request.Content is not null);
+        string? normalized;
+        lock (_gate) normalized = Normalize(target);
+        var key = normalized is null
+            ? null
+            : WireCorpus.MatchKey(request.Method.Method, normalized, bodyText is null ? null : JsonNode.Parse(bodyText), request.Content is not null);
 
         WireCase? recorded;
         Held? held = null;
         Func<WireCase, (int Status, string Body, IReadOnlyDictionary<string, string> Headers)>? script = null;
         lock (_gate)
         {
-            if (!_byKey.TryGetValue(key, out recorded))
+            if (key is null || !_byKey.TryGetValue(key, out recorded))
             {
                 Misses.Add($"{request.Method} {target} {bodyText ?? "(no body)"}");
                 return WireReplayHandler.Respond(404, """{"error":"no_recording"}""", new Dictionary<string, string>());
@@ -210,12 +238,21 @@ internal sealed class CachePlanTransport : HttpMessageHandler
 
     private HttpResponseMessage Build((int Status, string Body, IReadOnlyDictionary<string, string> Headers) answer)
     {
-        string? moved;
-        lock (_gate) moved = _movedVersion;
-        if (moved is null) return WireReplayHandler.Respond(answer.Status, answer.Body, answer.Headers);
+        string? moved, composition;
+        lock (_gate)
+        {
+            moved = _movedVersion;
+            composition = _movedComposition;
+        }
+        if (composition is null || !answer.Headers.ContainsKey(VersionHeader))
+            return WireReplayHandler.Respond(answer.Status, answer.Body, answer.Headers);
 
-        var headers = new Dictionary<string, string>(answer.Headers, StringComparer.OrdinalIgnoreCase);
-        if (headers.ContainsKey(VersionHeader)) headers[VersionHeader] = moved;
+        var headers = new Dictionary<string, string>(answer.Headers, StringComparer.OrdinalIgnoreCase)
+        {
+            [CompositionHeader] = composition,
+        };
+        if (moved is null) return WireReplayHandler.Respond(answer.Status, answer.Body, headers);
+        headers[VersionHeader] = moved;
         var body = answer.Body;
         if (JsonNode.Parse(body) is JsonObject root)
         {
@@ -252,9 +289,35 @@ internal sealed class CachePlanTransport : HttpMessageHandler
         WireCorpus.MatchKey(
             recorded.Method, VersionSegment.Replace(recorded.Target, "$1{version}"), recorded.RequestBody, recorded.HasRequestBody);
 
-    // Replaces the Context version segment with a placeholder, so a request that
-    // carries the binding's version and a recording that carries the resolved
-    // one share a key. A request naming any other version stays unmatched.
-    private string Normalize(string target) =>
-        VersionSegment.Replace(target, match => _versions.Contains(match.Groups[2].Value) ? match.Groups[1].Value + "{version}" : match.Value);
+    // Puts the placeholder where the recordings carry the Context version, so
+    // a request the contract allows shares a key with its recording. Returns
+    // null for a request whose version segment the contract does not allow
+    // under this binding, which then matches no case. Called under the gate.
+    private string? Normalize(string target)
+    {
+        var match = ContextTarget.Match(target);
+        if (!match.Success) return target;
+        var context = match.Groups[1].Value;
+        var rest = match.Groups[2].Success ? match.Groups[2].Value : null;
+        var query = match.Groups[3].Value;
+        if (rest is null) return target;
+        var slash = rest.IndexOf('/');
+        var first = slash < 0 ? rest : rest.Substring(0, slash);
+        var tokenDefaulted = _binding == "token-defaulted";
+
+        if (tokenDefaulted && OperationRoots.Contains(first))
+        {
+            // No version segment: allowed for operations, never for a resource read.
+            return _resourceRoutes.Contains(rest) ? null : $"/v1/ctx/{context}/{{version}}/{rest}{query}";
+        }
+
+        var version = first;
+        var route = slash < 0 ? "" : rest.Substring(slash + 1);
+        bool allowed;
+        if (_resourceRoutes.Contains(route)) allowed = version == _resolvedVersion;
+        else if (route.Length == 0) allowed = tokenDefaulted ? version == "latest" : version == _bindingVersion || version == _resolvedVersion;
+        else allowed = !tokenDefaulted && (version == _bindingVersion || version == _resolvedVersion);
+        if (!allowed) return null;
+        return $"/v1/ctx/{context}/{{version}}" + (route.Length == 0 ? "" : "/" + route) + query;
+    }
 }

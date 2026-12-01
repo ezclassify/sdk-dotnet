@@ -18,7 +18,9 @@ internal sealed class WireObservationHandler : DelegatingHandler
     {
         var response = await base.SendAsync(request, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        var headers = response.Headers.Concat(response.Content.Headers)
+        // The raw values as sent: the parsed view rewrites structured headers
+        // such as Cache-Control into its own directive order.
+        var headers = response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated)
             .ToDictionary(p => p.Key, p => string.Join(", ", p.Value), StringComparer.OrdinalIgnoreCase);
         Responses.Add(new WireObservedResponse((int)response.StatusCode, body, headers));
         return response;
@@ -85,7 +87,7 @@ internal sealed class WireLoopbackServer : IAsyncDisposable
             using var response = await _replay.SendAsync(request, _stop.Token).ConfigureAwait(false);
             var body = await response.Content.ReadAsByteArrayAsync(_stop.Token).ConfigureAwait(false);
             context.Response.StatusCode = (int)response.StatusCode;
-            foreach (var header in response.Headers.Concat(response.Content.Headers))
+            foreach (var header in response.Headers.NonValidated.Concat(response.Content.Headers.NonValidated))
                 context.Response.Headers[header.Key] = string.Join(", ", header.Value);
             context.Response.ContentLength64 = body.Length;
             await context.Response.OutputStream.WriteAsync(body, _stop.Token).ConfigureAwait(false);

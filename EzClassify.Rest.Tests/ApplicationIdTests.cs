@@ -71,7 +71,7 @@ public class ApplicationIdTests
         await root.ListContextsAsync();
         await root.ListContextVersionsAsync("sample");
         using var bound = await EzClassifyClient.ConnectAsync(http, "sample", "1.0.0", Application);
-        await bound.DescribeContextAsync();
+        await bound.Scheme!.ScopesAsync();
 
         Assert.Equal(5, handler.Requests.Count);
         Assert.Null(handler.Requests[0].ApplicationId);
@@ -160,6 +160,7 @@ public class ApplicationIdTests
                 "/v1/health" => """{"status":"ok","engineVersion":"1.0.0","engineSha":"abc","gitTag":"v1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""",
                 "/v1/ctx" => """{"contexts":["sample"]}""",
                 "/v1/ctx/sample" => """{"id":"sample","versions":["1.0.0"]}""",
+                "/v1/ctx/sample/1.0.0/scheme/scopes" => "[]",
                 _ => ContextProbe.Body,
             };
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });

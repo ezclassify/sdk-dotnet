@@ -78,14 +78,14 @@ public class WireCorpusReplayTests
         RestClientCredentials? credentials = null) =>
         new(context, new[] { caseId }, credentials ?? Carrier, run, verify);
 
-    // A call that reads the Context description repeats the request the binding
-    // probe already sent, so the one recording answers both.
+    // Connecting reads the Context description and holds it, so a later
+    // describe is answered from that one recorded exchange without a trip.
     private static Driver Described(
         string context,
         string caseId,
         Func<EzClassifyClient, Task<object?>> run,
         Action<object?, JsonNode?> verify) =>
-        new(context, new[] { caseId }, Carrier, run, verify, Requests: 2);
+        new(context, new[] { caseId }, Carrier, run, verify);
 
     private static Action<object?, JsonNode?> Check<T>(Action<T, JsonNode> check) =>
         (value, recorded) =>
@@ -127,10 +127,17 @@ public class WireCorpusReplayTests
             Check<IReadOnlyList<string>>((versions, body) =>
                 Assert.Equal(body["versions"]!.AsArray().Select(v => v!.GetValue<string>()), versions))),
 
-        // -- binding: ConnectAsync probes the Context it binds to -------------
+        // -- binding: ConnectAsync reads the description of the Context it binds to --
         ["ctx-describe.ok"] = Ctx("ez-full", "ctx-describe.ok",
             c => Task.FromResult<object?>(c.ResolvedVersion),
             (version, _) => Assert.Equal(WireCorpus.Vendored.ById["ctx-describe.ok"].ResponseHeaders["x-ezclassify-resolved-version"], version)),
+        ["ctx-describe.pinned"] = Described("ez-exact", "ctx-describe.pinned",
+            async c => await c.DescribeContextAsync(),
+            Check<ContextDescription>((description, body) =>
+            {
+                Assert.Equal(body["id"]!.GetValue<string>(), description.Id);
+                Assert.Equal(body["scheme"]!["version"]!.GetValue<string>(), description.Scheme.Version);
+            })),
         ["ctx-describe.presets"] = Ctx("ez-presets", "ctx-describe.presets",
             c => Task.FromResult<object?>(c.ResolvedVersion),
             (version, _) => Assert.Equal(WireCorpus.Vendored.ById["ctx-describe.presets"].ResponseHeaders["x-ezclassify-resolved-version"], version)),
@@ -405,6 +412,10 @@ public class WireCorpusReplayTests
             async c => await c.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: "ez-test", ruleId: "rule-sensitive") })),
         ["ctx-guide-view.by-id"] = Ctx("ez-full", "ctx-guide-view.by-id",
             async c => await c.Guide!.ViewAsync("ez-test")),
+        ["ctx-guide-view.unknown-guide"] = Ctx("ez-full", "ctx-guide-view.unknown-guide",
+            async c => await c.Guide!.ViewAsync("no-such-guide")),
+        ["ctx-guide-view.blank-guide"] = Ctx("ez-full", "ctx-guide-view.blank-guide",
+            async c => await c.Guide!.ViewAsync("")),
         ["ctx-guide-view.ok"] = Ctx("ez-full", "ctx-guide-view.ok",
             async c => await c.Guide!.ViewAsync(),
             Check<ContextGuideViewResult>((view, body) =>
@@ -460,6 +471,8 @@ public class WireCorpusReplayTests
             async c => await c.Scheme!.SuggestAsync(new[] { Open })),
         ["ctx-scheme-describe-concept.unknown-concept"] = Ctx("ez-full", "ctx-scheme-describe-concept.unknown-concept",
             async c => await c.Scheme!.DescribeConceptAsync("NOPE", "level")),
+        ["ctx-scheme-describe-concept.work-limit"] = Ctx("ez-full", "ctx-scheme-describe-concept.work-limit",
+            async c => await c.Scheme!.DescribeConceptAsync(new string('A', 16385), "level")),
 
         // -- refusals -------------------------------------------------------------
         ["denial.authenticated-no-credential"] = Ctx("ez-full", "denial.authenticated-no-credential",
@@ -477,6 +490,7 @@ public class WireCorpusReplayTests
     private const string UnformableRequest = "The public request types cannot form this body: both or neither source, an input format beside structured facts, an undeclared field, or a missing input.";
     private const string UndeclaredQuery = "The public calls never send a query parameter their operation does not declare.";
     private const string NoSuchRoute = "The route or method is one the contract does not serve, so no public call sends it.";
+    private const string TransportRevalidation = "The client never sends If-None-Match and never sees a 304; revalidation belongs to an HTTP cache beneath it, so the request goes out on the transport.";
 
     // The finite malformed-request and absent-route seams, each with its reason.
     private static readonly IReadOnlyDictionary<string, Driver> PrivateDrivers = new Dictionary<string, Driver>(StringComparer.Ordinal)
@@ -506,7 +520,23 @@ public class WireCorpusReplayTests
         ["ctx-scheme-label-presets.undeclared-query-parameter"] = Raw("ctx-scheme-label-presets.undeclared-query-parameter", UndeclaredQuery),
         ["ctx-scheme-process.undeclared-query-parameter"] = Raw("ctx-scheme-process.undeclared-query-parameter", UndeclaredQuery),
         ["health.undeclared-query-parameter"] = Raw("health.undeclared-query-parameter", UndeclaredQuery, Anonymous),
+        ["ctx-scheme-summary.not-modified"] = Transport("ctx-scheme-summary.not-modified", TransportRevalidation),
     };
+
+    // Sends the recorded request, its headers included, on the HttpClient the
+    // client was built over, which is where an HTTP cache would sit.
+    private static Driver Transport(string id, string seam) =>
+        new(null, new[] { id }, Carrier, async client =>
+        {
+            var recorded = WireCorpus.Vendored.ById[id];
+            var field = typeof(EzClassifyClient).GetField("_http", BindingFlags.Instance | BindingFlags.NonPublic);
+            var http = Assert.IsType<HttpClient>(field?.GetValue(client));
+            using var request = new HttpRequestMessage(new HttpMethod(recorded.Method), recorded.Target.TrimStart('/'));
+            request.Headers.TryAddWithoutValidation("x-ezclassify-context-token", "fixture-context-carrier");
+            foreach (var (name, value) in recorded.RequestHeaders) request.Headers.TryAddWithoutValidation(name, value);
+            using var response = await http.SendAsync(request);
+            return (int)response.StatusCode;
+        }, (status, _) => Assert.Equal(WireCorpus.Vendored.ById[id].Status, status), Seam: seam);
 
     private static Driver Raw(string id, string seam, RestClientCredentials? credentials = null) =>
         new(null, new[] { id }, credentials ?? Carrier, async client =>
@@ -518,7 +548,7 @@ public class WireCorpusReplayTests
             if (recorded.HasRequestBody && recorded.RequestBody is null) body = JsonSerializer.SerializeToElement<object?>(null);
             var response = await Assert.IsAssignableFrom<Task<string>>(send.Invoke(client, new object?[]
             {
-                new HttpMethod(recorded.Method), recorded.Target.TrimStart('/'), body, CancellationToken.None,
+                new HttpMethod(recorded.Method), recorded.Target.TrimStart('/'), body, CancellationToken.None, null,
             }));
             return JsonNode.Parse(response);
         }, null, Seam: seam);
@@ -644,6 +674,13 @@ public class WireCorpusReplayTests
             if (recorded.ResponseBody?["code"] is JsonValue code)
                 Assert.Equal(code.GetValue<string>(), refusal.Code);
             Assert.Equal(recorded.ResponseBody?["detail"]?.GetValue<string>(), refusal.Detail);
+            if (refusal.Code == "guide_not_found")
+                Assert.Equal(EzClassifyClientErrorKind.GuideNotFound, refusal.Kind);
+            if (refusal.Code == "WORK_LIMIT")
+            {
+                Assert.Equal(EzClassifyClientErrorKind.WorkLimit, refusal.Kind);
+                Assert.Equal("workLimit: " + refusal.WorkLimit?.ToWire(), refusal.Detail);
+            }
             Assert.Equal(Replayer.StableJson(recorded.ResponseBody), Replayer.StableJson(JsonNode.Parse(Assert.IsType<string>(refusal.ResponseBody))));
             return;
         }
@@ -669,7 +706,8 @@ public class WireCorpusReplayTests
     internal static void VerifyReceived(WireCase recorded, WireObservedResponse received)
     {
         Assert.Equal(recorded.Status, received.Status);
-        Assert.Equal(Replayer.StableJson(recorded.ResponseBody), Replayer.StableJson(JsonNode.Parse(received.Body)));
+        if (recorded.ResponseText.Length == 0) Assert.Equal("", received.Body);
+        else Assert.Equal(Replayer.StableJson(recorded.ResponseBody), Replayer.StableJson(JsonNode.Parse(received.Body)));
         foreach (var (header, expected) in recorded.ResponseHeaders)
             Assert.Equal(expected, received.Headers[header]);
     }

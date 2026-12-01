@@ -88,19 +88,29 @@ public sealed class EzClassifyClient : IDisposable
     private readonly TimeSpan _requestTimeout;
     private readonly bool _ownsClient;
     private readonly RestClientCredentials _credentials;
-    private readonly ContextResponseCache _responseCache = new();
+    // One generation for both caches below: a composition move starts a new one
+    // and empties both under its lock.
+    private readonly BindingGeneration _generation = new();
+    private readonly ContextResponseCache _responseCache;
     // Connection state: what the client holds about the Context it is bound to,
-    // apart from operation results. ClearCache leaves it alone, and it has no
-    // lifetime of its own. It is dropped only when the composition moves.
-    private readonly ContextResponseCache _connectionState = new();
+    // apart from operation results: the description and the scheme resources.
+    // ClearCache leaves it alone, and it has no lifetime of its own. It is
+    // dropped only when the composition moves.
+    private readonly ContextResponseCache _connectionState;
     private readonly bool _cacheEnabled = true;
     private int _versionWarnEmitted;
 
     // Context-binding state. Null on the root discovery client and populated
-    // only on a client returned by ConnectAsync.
+    // only on a client returned by ConnectAsync. A bound client with no version
+    // segment is token-defaulted: its operation paths carry none, so the
+    // server settles the version from the Context token, or the newest
+    // published when there is none.
     private readonly string? _contextId;
     private readonly string? _ctxVersionSegment;
     private string? _resolvedVersion;
+    // The composition the binding's answers name. Read and written under the
+    // generation's lock.
+    private string? _composition;
 
     /// <summary>
     /// Concrete version the bound Context resolved to, surfaced from the
@@ -112,9 +122,10 @@ public sealed class EzClassifyClient : IDisposable
     public string? ResolvedVersion => Volatile.Read(ref _resolvedVersion);
 
     /// <summary>
-    /// Discard cached operation results without disconnecting this Context. What
-    /// <see cref="DescribeContextAsync"/> holds is connection state, not an
-    /// operation result, and stays.
+    /// Discard cached operation results without disconnecting this Context.
+    /// Connection state stays: the description
+    /// <see cref="DescribeContextAsync"/> returns and the scheme resources
+    /// (summary, concepts, categories, formats, scopes and label presets).
     /// </summary>
     public void ClearCache() => _responseCache.Clear();
 
@@ -123,7 +134,7 @@ public sealed class EzClassifyClient : IDisposable
     // joined the in-flight entry.
     internal Func<DateTimeOffset> CacheClock { set => _responseCache.Clock = value; }
 
-    internal int PendingCacheCallers => _responseCache.PendingCallers;
+    internal int PendingCacheCallers => _responseCache.PendingCallers + _connectionState.PendingCallers;
 
     // The whole-request deadline this client settled on when it was built.
     internal TimeSpan RequestTimeout => _requestTimeout;
@@ -269,6 +280,8 @@ public sealed class EzClassifyClient : IDisposable
     {
         if (http is null) throw new ArgumentNullException("httpClient");
         _requestTimeout = RequestTimeoutOf(http, defaultRequestTimeout);
+        _responseCache = new ContextResponseCache(_generation);
+        _connectionState = new ContextResponseCache(_generation);
         _http = http;
         _ownsClient = ownsClient;
         _credentials = credentials ?? RestClientCredentials.None;
@@ -276,14 +289,15 @@ public sealed class EzClassifyClient : IDisposable
     }
 
     // Context-binding constructor. The version segment is the literal that goes
-    // into the URL: a concrete semver or "latest", which an omitted version also
-    // sends. The runtime treats the two alike (the Context token's default
-    // version, else the newest installed) and reports the concrete version back
-    // via X-EzClassify-Resolved-Version.
+    // into the URL: a concrete semver, "latest", or null when the caller named
+    // no version, in which case operation paths carry no segment and the server
+    // settles the version (the Context token's default, else the newest
+    // installed). Either way the concrete version comes back in
+    // X-EzClassify-Resolved-Version.
     private EzClassifyClient(
         HttpClient http,
         string contextId,
-        string versionSegment,
+        string? versionSegment,
         bool ownsClient,
         RestClientCredentials credentials,
         ContextCacheOptions cacheOptions)
@@ -293,6 +307,8 @@ public sealed class EzClassifyClient : IDisposable
         RefuseDotSegment(contextId, nameof(contextId));
         RefuseDotSegment(versionSegment, "version");
         _requestTimeout = RequestTimeoutOf(http, DefaultRequestTimeout);
+        _responseCache = new ContextResponseCache(_generation);
+        _connectionState = new ContextResponseCache(_generation);
         _http = http;
         _ownsClient = ownsClient;
         _credentials = credentials ?? RestClientCredentials.None;
@@ -320,14 +336,15 @@ public sealed class EzClassifyClient : IDisposable
     /// <param name="contextId">Published Context id to bind to.</param>
     /// <param name="version">
     /// Concrete semver to pin. Omit it (null or empty) to let the server choose:
-    /// the Context token's default version, or the newest published. An omitted
-    /// version binds the same way as <c>latest</c>. The resolved concrete version
-    /// is available on <see cref="ResolvedVersion"/> after this call.
+    /// the Context token's default version, or the newest published. Operation
+    /// paths then carry no version segment. <c>latest</c> asks for the newest
+    /// published by name. The resolved concrete version is available on
+    /// <see cref="ResolvedVersion"/> after this call.
     /// </param>
-    /// <param name="cancellationToken">Cancels the initial context probe.</param>
+    /// <param name="cancellationToken">Cancels the Context description read.</param>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static async Task<EzClassifyClient> ConnectAsync(
         string baseUrl,
         string contextId,
@@ -343,11 +360,11 @@ public sealed class EzClassifyClient : IDisposable
     /// <param name="contextId">Published Context id.</param>
     /// <param name="version">Concrete version, or <c>null</c> to let the server choose: the Context token's default version, or the newest published.</param>
     /// <param name="credentials">Caller and Context tokens and the application id.</param>
-    /// <param name="cancellationToken">Cancels the initial Context probe.</param>
+    /// <param name="cancellationToken">Cancels the Context description read.</param>
     /// <returns>A resolved Context-bound client.</returns>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static Task<EzClassifyClient> ConnectAsync(
         string baseUrl,
         string contextId,
@@ -362,11 +379,11 @@ public sealed class EzClassifyClient : IDisposable
     /// <param name="version">Concrete version, or <c>null</c> to let the server choose: the Context token's default version, or the newest published.</param>
     /// <param name="credentials">Caller and Context tokens and the application id.</param>
     /// <param name="cacheOptions">Response-cache choices, fixed for the life of the returned client.</param>
-    /// <param name="cancellationToken">Cancels the initial Context probe.</param>
+    /// <param name="cancellationToken">Cancels the Context description read.</param>
     /// <returns>A resolved Context-bound client.</returns>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static async Task<EzClassifyClient> ConnectAsync(
         string baseUrl,
         string contextId,
@@ -383,7 +400,7 @@ public sealed class EzClassifyClient : IDisposable
             .ConfigureAwait(false);
     }
 
-    // Owned-client connect core: the probe can fail (server down, unknown
+    // Owned-client connect core: the description read can fail (server down, unknown
     // context, cancellation), and the HttpClient created above must not leak
     // its handler and sockets on that path. Internal so the failure-path
     // disposal has direct test coverage.
@@ -414,10 +431,9 @@ public sealed class EzClassifyClient : IDisposable
     {
         try
         {
-            var versionSegment = version is null or "" ? "latest" : version;
             var client = new EzClassifyClient(
-                http, contextId, versionSegment, ownsClient: true, credentials, cacheOptions);
-            await client.ResolveContextAsync(cancellationToken).ConfigureAwait(false);
+                http, contextId, VersionSegmentOf(version), ownsClient: true, credentials, cacheOptions);
+            await client.DescribeContextAsync(cancellationToken).ConfigureAwait(false);
             return client;
         }
         catch
@@ -436,7 +452,7 @@ public sealed class EzClassifyClient : IDisposable
     /// </summary>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static async Task<EzClassifyClient> ConnectAsync(
         HttpClient httpClient,
         string contextId,
@@ -452,11 +468,11 @@ public sealed class EzClassifyClient : IDisposable
     /// <param name="contextId">Published Context id.</param>
     /// <param name="version">Concrete version, or <c>null</c> to let the server choose: the Context token's default version, or the newest published.</param>
     /// <param name="credentials">Caller and Context tokens and the application id.</param>
-    /// <param name="cancellationToken">Cancels the initial Context probe.</param>
+    /// <param name="cancellationToken">Cancels the Context description read.</param>
     /// <returns>A resolved Context-bound client.</returns>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static Task<EzClassifyClient> ConnectAsync(
         HttpClient httpClient,
         string contextId,
@@ -471,11 +487,11 @@ public sealed class EzClassifyClient : IDisposable
     /// <param name="version">Concrete version, or <c>null</c> to let the server choose: the Context token's default version, or the newest published.</param>
     /// <param name="credentials">Caller and Context tokens and the application id.</param>
     /// <param name="cacheOptions">Response-cache choices, fixed for the life of the returned client.</param>
-    /// <param name="cancellationToken">Cancels the initial Context probe.</param>
+    /// <param name="cancellationToken">Cancels the Context description read.</param>
     /// <returns>A resolved Context-bound client.</returns>
     /// <exception cref="ArgumentException">A Context id or version is a literal dot segment, or the application id conflicts with a header already on the supplied transport.</exception>
     /// <exception cref="EzClassifyClientException">The server refused the binding, such as an unknown Context, could not be reached, or did not answer within the request timeout.</exception>
-    /// <exception cref="JsonException">The binding probe answered with a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
+    /// <exception cref="JsonException">The Context description is a body the contract does not allow; <see cref="JsonException.Path"/> names the member, such as <c>$.schemes</c>.</exception>
     public static async Task<EzClassifyClient> ConnectAsync(
         HttpClient httpClient,
         string contextId,
@@ -485,25 +501,25 @@ public sealed class EzClassifyClient : IDisposable
         CancellationToken cancellationToken = default)
     {
         if (httpClient is null) throw new ArgumentNullException(nameof(httpClient));
-        var versionSegment = version is null or "" ? "latest" : version;
         var client = new EzClassifyClient(
-            httpClient, contextId, versionSegment, ownsClient: false, credentials, cacheOptions);
-        await client.ResolveContextAsync(cancellationToken).ConfigureAwait(false);
+            httpClient, contextId, VersionSegmentOf(version), ownsClient: false, credentials, cacheOptions);
+        await client.DescribeContextAsync(cancellationToken).ConfigureAwait(false);
         return client;
     }
 
-    // Probe the context describe endpoint (GET /v1/ctx/{id}/{version}) to
-    // verify the binding exists and capture the resolved concrete version,
-    // which rides the response header SendCoreAsync records. The body is not
-    // kept, but it is still the server's answer about the binding, so one that
-    // lacks a member the contract requires fails the connect.
-    private async Task ResolveContextAsync(CancellationToken cancellationToken)
-    {
-        var path = $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(_ctxVersionSegment!)}";
-        var json = await SendCoreAsync(HttpMethod.Get, path, body: null, cancellationToken).ConfigureAwait(false);
-        using var document = JsonDocument.Parse(json);
-        ResponseCheck.Require("CtxDescribeResponseBody", document.RootElement);
-    }
+    private static string? VersionSegmentOf(string? version) => version is null or "" ? null : version;
+
+    // Connecting reads the description and nothing else, and holds it as
+    // connection state, so it verifies the binding and the first describe
+    // after it costs no trip. Without a version segment the bare Context URL
+    // lists versions instead, so a token-defaulted binding reads its
+    // description at latest, which the server resolves the same way.
+    private string DescriptionPath =>
+        $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(_ctxVersionSegment ?? "latest")}";
+
+    // Only a concrete version is a pin. latest and a token-defaulted binding
+    // can be answered by a different artifact tomorrow.
+    private bool Pinned => _ctxVersionSegment is not null and not "latest";
 
     /// <summary>
     /// Describe the Context this client is bound to: its composed scheme,
@@ -513,12 +529,13 @@ public sealed class EzClassifyClient : IDisposable
     /// decision was made against.
     ///
     /// <para>The description is connection state, not a cached operation
-    /// result. It is read on first use and held; callers that race the first
-    /// call share one request, and canceling one caller leaves the others
-    /// untouched. <see cref="ClearCache"/> does not drop it. On a
-    /// <c>latest</c> binding it is dropped when a response names a different
-    /// resolved version, so the next call describes the moved composition. A
-    /// failed or malformed read is not held.</para>
+    /// result. Connecting reads it and holds it, so this call costs no trip
+    /// while it is held; callers that race a read share one request, and
+    /// canceling one caller leaves the others untouched. <see cref="ClearCache"/>
+    /// does not drop it. It is dropped when a response names a different
+    /// resolved composition in <c>X-EzClassify-Resolved-Composition</c>, so the
+    /// next call describes the moved composition. A failed or malformed read is
+    /// not held.</para>
     /// </summary>
     /// <param name="cancellationToken">Cancels this caller's wait.</param>
     /// <returns>The resolved composition of the bound Context.</returns>
@@ -530,15 +547,37 @@ public sealed class EzClassifyClient : IDisposable
         if (_contextId is null)
             throw new InvalidOperationException(
                 "DescribeContextAsync requires a Context-bound client; create one with ConnectAsync.");
-        var path = $"v1/ctx/{Uri.EscapeDataString(_contextId)}/{Uri.EscapeDataString(_ctxVersionSegment!)}";
+        var path = DescriptionPath;
         return _connectionState.GetAsync(
             "context.describe",
             ttl: TimeSpan.Zero,
             pinned: true,
-            async shared => ContextResultParser.ParseContextDescription(
-                await SendCoreAsync(HttpMethod.Get, path, body: null, shared).ConfigureAwait(false)),
+            async scope => ContextResultParser.ParseContextDescription(
+                await SendCoreAsync(HttpMethod.Get, path, body: null, scope.Token, scope).ConfigureAwait(false)),
             cancellationToken);
     }
+
+    // A scheme resource read, held as connection state beside the description.
+    // It is always sent at a concrete version, never at latest. A pinned
+    // binding names that version itself, so the read needs no description. A
+    // latest or token-defaulted binding takes the version the held description
+    // names, reading the description first when none is held. Parsing runs
+    // inside the held call, so a malformed answer is not held, and the answer
+    // is held only in the generation it belongs to.
+    internal Task<T> ResourceAsync<T>(string opPath, Func<string, T> parse, CancellationToken cancellationToken) =>
+        _connectionState.GetAsync(
+            "resource|" + opPath,
+            ttl: TimeSpan.Zero,
+            pinned: true,
+            async scope =>
+            {
+                var version = Pinned
+                    ? _ctxVersionSegment!
+                    : (await DescribeContextAsync(scope.Token).ConfigureAwait(false)).Version;
+                var path = $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(version)}/{opPath}";
+                return parse(await SendCoreAsync(HttpMethod.Get, path, body: null, scope.Token, scope).ConfigureAwait(false));
+            },
+            cancellationToken);
 
     /// <summary>List every Context id the caller may use.</summary>
     /// <param name="cancellationToken">Cancels the request.</param>
@@ -682,10 +721,6 @@ public sealed class EzClassifyClient : IDisposable
     internal Task<string> PostCtxAsync(string opPath, object body, CancellationToken cancellationToken)
         => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), body, cancellationToken);
 
-    /// <summary>GET a context op (query already appended to <paramref name="opPathWithQuery"/>) and return the response body.</summary>
-    internal Task<string> GetCtxAsync(string opPathWithQuery, CancellationToken cancellationToken)
-        => SendCoreAsync(HttpMethod.Get, BuildCtxOpPath(opPathWithQuery), body: null, cancellationToken);
-
     private sealed class SerializedJsonBody
     {
         public SerializedJsonBody(string json) => Json = json;
@@ -699,7 +734,7 @@ public sealed class EzClassifyClient : IDisposable
         cancellationToken.ThrowIfCancellationRequested();
         var json = JsonSerializer.Serialize(body);
         return CachedCtxAsync(operation, opPath, json, parse, cancellationToken,
-            shared => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), new SerializedJsonBody(json), shared));
+            (token, scope) => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), new SerializedJsonBody(json), token, scope));
     }
 
     internal Task<T> CachedGetCtxAsync<T>(
@@ -707,7 +742,7 @@ public sealed class EzClassifyClient : IDisposable
     {
         cancellationToken.ThrowIfCancellationRequested();
         return CachedCtxAsync(operation, opPath, "null", parse, cancellationToken,
-            shared => GetCtxAsync(opPath, shared));
+            (token, scope) => SendCoreAsync(HttpMethod.Get, BuildCtxOpPath(opPath), body: null, token, scope));
     }
 
     /// <summary>POST a context op and parse the response; the result is never cached.</summary>
@@ -720,20 +755,20 @@ public sealed class EzClassifyClient : IDisposable
 
     private Task<T> CachedCtxAsync<T>(
         string operation, string opPath, string keyBody, Func<string, T> parse, CancellationToken caller,
-        Func<CancellationToken, Task<string>> send)
+        Func<CancellationToken, RequestScope?, Task<string>> send)
     {
         if (!_cacheEnabled)
-            return ParseAsync(send(caller), parse);
+            return ParseAsync(send(caller, null), parse);
         var ttl = operation switch
         {
             "scheme.scan" => TimeSpan.FromMinutes(2),
             "scheme.describeConcept" or "access.describeAllAccessRules" or "context.describeCrosswalks" => TimeSpan.FromHours(1),
             _ => TimeSpan.FromMinutes(5),
         };
-        var key = operation + "|ctx:" + _contextId + "@" + _ctxVersionSegment + "|" + opPath + "|"
+        var key = operation + "|ctx:" + _contextId + "@" + (_ctxVersionSegment ?? "") + "|" + opPath + "|"
             + ContextResponseCache.Canonicalize(keyBody);
-        return _responseCache.GetAsync(key, ttl, _ctxVersionSegment != "latest",
-            async shared => parse(await send(shared).ConfigureAwait(false)), caller);
+        return _responseCache.GetAsync(key, ttl, Pinned,
+            async scope => parse(await send(scope.Token, scope).ConfigureAwait(false)), caller);
     }
 
     private static async Task<T> ParseAsync<T>(Task<string> response, Func<string, T> parse) =>
@@ -746,18 +781,22 @@ public sealed class EzClassifyClient : IDisposable
             throw new ArgumentException("A Context path segment cannot be a literal dot segment", parameter);
     }
 
-    private string BuildCtxOpPath(string opPath) =>
-        $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(_ctxVersionSegment!)}/{opPath}";
+    private string BuildCtxOpPath(string opPath) => _ctxVersionSegment is null
+        ? $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{opPath}"
+        : $"v1/ctx/{Uri.EscapeDataString(_contextId!)}/{Uri.EscapeDataString(_ctxVersionSegment)}/{opPath}";
 
     // Single transport shared by discovery, health, and context-bound
     // operations: JSON body, response disposal, cancellation, the request
     // deadline, and error mapping. One budget covers sending, the response
-    // headers and the whole body, so no stage gets a fresh timeout.
+    // headers and the whole body, so no stage gets a fresh timeout. A cached or
+    // held read passes its scope, which records the generation the request is
+    // sent in and whether its answer reported a composition move.
     private async Task<string> SendCoreAsync(
         HttpMethod method,
         string relativePath,
         object? body,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        RequestScope? scope = null)
     {
         using var budget = new RequestBudget(relativePath, _requestTimeout, cancellationToken);
         using var request = new HttpRequestMessage(method, relativePath);
@@ -771,6 +810,11 @@ public sealed class EzClassifyClient : IDisposable
                 body is SerializedJsonBody serialized ? serialized.Json : JsonSerializer.Serialize(body),
                 Encoding.UTF8,
                 "application/json");
+        }
+
+        if (scope is not null)
+        {
+            lock (_generation.Gate) scope.Generation = _generation.Current;
         }
 
         HttpResponseMessage response;
@@ -791,7 +835,7 @@ public sealed class EzClassifyClient : IDisposable
             // subclass, cannot outlast the deadline either.
             var responseBody = await budget.RunAsync(token => response.Content.ReadAsStringAsync(token))
                 .ConfigureAwait(false);
-            CaptureResolvedVersion(response);
+            CaptureResolution(response, scope);
             if (!response.IsSuccessStatusCode)
             {
                 // A held answer must not outlive the server refusing this caller.
@@ -855,26 +899,98 @@ public sealed class EzClassifyClient : IDisposable
         }
     }
 
-    private void CaptureResolvedVersion(HttpResponseMessage response)
+    // Reads both resolution headers from every response, success or error.
+    // The composition is the only invalidation signal: an answer naming any
+    // composition other than the recorded one, an earlier one included, moves
+    // the binding. The move records the new composition, starts a new
+    // generation and drops every response entry and all connection state at
+    // once, before this response is delivered. The answer that reported the
+    // move belongs to the new generation, so a success is filed there. A
+    // response without the header, such as a refusal sent before the Context
+    // resolved, says nothing about the composition and changes nothing. The
+    // resolved version is reported, never compared.
+    private void CaptureResolution(HttpResponseMessage response, RequestScope? scope)
     {
-        if (response.Headers.TryGetValues("X-EzClassify-Resolved-Version", out var values))
+        var version = FirstHeader(response, "X-EzClassify-Resolved-Version");
+        if (version is not null) Volatile.Write(ref _resolvedVersion, version);
+        if (_contextId is null) return;
+        var composition = FirstHeader(response, "X-EzClassify-Resolved-Composition");
+        if (composition is null) return;
+        lock (_generation.Gate)
         {
-            foreach (var v in values)
-            {
-                if (!string.IsNullOrEmpty(v))
-                {
-                    var previous = Interlocked.Exchange(ref _resolvedVersion, v);
-                    if (previous is not null && previous != v)
-                    {
-                        _responseCache.Clear();
-                        _connectionState.Clear();
-                    }
-                    return;
-                }
-            }
+            var previous = _composition;
+            _composition = composition;
+            if (previous is null || string.Equals(previous, composition, StringComparison.Ordinal)) return;
+            _generation.Current++;
+            _responseCache.Clear();
+            _connectionState.Clear();
+            if (scope is null) return;
+            scope.Generation = _generation.Current;
+            scope.ReportedMove = true;
         }
     }
 
+    private static string? FirstHeader(HttpResponseMessage response, string name)
+    {
+        if (!response.Headers.TryGetValues(name, out var values)) return null;
+        foreach (var value in values)
+            if (!string.IsNullOrEmpty(value)) return value;
+        return null;
+    }
+
+}
+
+/// <summary>
+/// The refusals a caller is expected to branch on, read from the HTTP status
+/// and the stable <see cref="EzClassifyClientException.Code"/> of an error
+/// answer. Anything else is <see cref="Other"/>; the status and code are still
+/// on the exception.
+/// </summary>
+public enum EzClassifyClientErrorKind
+{
+    /// <summary>A refusal with no kind of its own, a transport failure, or the client's own timeout.</summary>
+    Other = 0,
+
+    /// <summary>
+    /// 400 with code <c>INVALID_INPUT</c>: the engine refused the input, the
+    /// request carried something the operation does not declare, or the body
+    /// names a key twice. <see cref="EzClassifyClientException.Detail"/> names
+    /// what, when the server can.
+    /// </summary>
+    InvalidInput,
+
+    /// <summary>413 with code <c>BODY_LIMIT</c>: the request body is larger than the deployment accepts. Send less.</summary>
+    BodyLimit,
+
+    /// <summary>
+    /// 413 with code <c>WORK_LIMIT</c>: the call reached the deployment's work
+    /// ceiling, so it was refused rather than answered with a partial result.
+    /// <see cref="EzClassifyClientException.WorkLimit"/> names the limit when
+    /// the server does. The same request gets the same answer; send less.
+    /// </summary>
+    WorkLimit,
+
+    /// <summary>
+    /// 503: the server is handling as many requests as the deployment allows,
+    /// or a source the Context resolves from is briefly unavailable. The same
+    /// request may succeed later; <see cref="EzClassifyClientException.RetryAfter"/>
+    /// says when, if the server named a wait.
+    /// </summary>
+    Unavailable,
+
+    /// <summary>
+    /// 504: the request ran past the deployment's own time limit for one
+    /// request. This is the server's limit, not the client's timeout, which
+    /// raises <see cref="Other"/> with a <see cref="TimeoutException"/> inside.
+    /// </summary>
+    Deadline,
+
+    /// <summary>
+    /// 404 with code <c>guide_not_found</c>: the Context holds no guide with the
+    /// <c>guideId</c> the request named, a blank one included. It is not an
+    /// unknown Context or scheme, and it leaves every cached answer in place.
+    /// </summary>
+    GuideNotFound,
 }
 
 /// <summary>Thrown when the EzClassify REST API returns an error or cannot be reached.</summary>
@@ -892,14 +1008,28 @@ public sealed class EzClassifyClientException : Exception
     /// <summary>Stable operation-specific error detail from the response body, when supplied.</summary>
     public string? Detail { get; }
 
+    /// <summary>Which refusal this is, for a caller that branches on it. <see cref="EzClassifyClientErrorKind.Other"/> for anything without a kind of its own.</summary>
+    public EzClassifyClientErrorKind Kind { get; }
+
+    /// <summary>
+    /// The work limit a <see cref="EzClassifyClientErrorKind.WorkLimit"/> refusal
+    /// reached, read from <see cref="Detail"/>, which names it as
+    /// <c>workLimit: &lt;limit&gt;</c>. Null on every other refusal, and when the
+    /// server did not name the limit. A limit this SDK does not declare is kept
+    /// as its token; see <see cref="RecognitionLimit.IsKnown"/>.
+    /// </summary>
+    public RecognitionLimit? WorkLimit { get; }
+
     /// <summary>
     /// How long the server asks the caller to wait before sending another
-    /// request, or <c>null</c> when it named no wait. Every operation can answer
-    /// 429 when the rate limit is spent, with the wait in seconds in the
-    /// <c>Retry-After</c> header and in the body's <c>retryAfter</c>. The header
-    /// wins when both are present, and its HTTP-date form reads as the time left
-    /// until that date. The client never waits or retries by itself; honoring
-    /// this value, and for how long, is the caller's decision.
+    /// request, or <c>null</c> when it named no wait. It is read on two
+    /// statuses only. A 429, which every operation can answer when the rate
+    /// limit is spent, takes the <c>Retry-After</c> header and, when the header
+    /// is absent or unusable, the body's <c>retryAfter</c>. A 503 takes the
+    /// header alone. Every other status leaves it <c>null</c>. The header's
+    /// HTTP-date form reads as the time left until that date. The client never
+    /// waits or retries by itself; honoring this value, and for how long, is
+    /// the caller's decision.
     /// </summary>
     public TimeSpan? RetryAfter { get; }
 
@@ -939,6 +1069,30 @@ public sealed class EzClassifyClientException : Exception
         Code = code;
         Detail = detail;
         RetryAfter = retryAfter;
+        Kind = KindOf(statusCode, code);
+        if (Kind == EzClassifyClientErrorKind.WorkLimit) WorkLimit = WorkLimitOf(detail);
+    }
+
+    private static EzClassifyClientErrorKind KindOf(int statusCode, string? code) => (statusCode, code) switch
+    {
+        (400, "INVALID_INPUT") => EzClassifyClientErrorKind.InvalidInput,
+        (413, "BODY_LIMIT") => EzClassifyClientErrorKind.BodyLimit,
+        (413, "WORK_LIMIT") => EzClassifyClientErrorKind.WorkLimit,
+        (503, _) => EzClassifyClientErrorKind.Unavailable,
+        (504, _) => EzClassifyClientErrorKind.Deadline,
+        (404, "guide_not_found") => EzClassifyClientErrorKind.GuideNotFound,
+        _ => EzClassifyClientErrorKind.Other,
+    };
+
+    private const string WorkLimitPrefix = "workLimit: ";
+
+    // The contract writes the limit as "workLimit: <limit>" and leaves detail
+    // out when the limit is not known; anything else names no limit.
+    private static RecognitionLimit? WorkLimitOf(string? detail)
+    {
+        if (detail is null || !detail.StartsWith(WorkLimitPrefix, StringComparison.Ordinal)) return null;
+        var token = detail.Substring(WorkLimitPrefix.Length).Trim();
+        return token.Length == 0 ? null : new RecognitionLimit(token);
     }
 
     internal static EzClassifyClientException FromResponse(
@@ -961,7 +1115,12 @@ public sealed class EzClassifyClientException : Exception
             }
         }
         catch (JsonException) { }
-        var retryAfter = FromHeader(retryHeader) ?? bodyRetryAfter;
+        var retryAfter = statusCode switch
+        {
+            429 => FromHeader(retryHeader) ?? bodyRetryAfter,
+            503 => FromHeader(retryHeader),
+            _ => null,
+        };
         // Prefer the server's own error vocabulary for the message and fall back
         // to a short body excerpt when the server sends neither field. The full
         // body always stays on ResponseBody so a caller logging Message keeps at

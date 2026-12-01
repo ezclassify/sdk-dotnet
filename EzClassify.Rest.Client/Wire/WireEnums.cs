@@ -594,7 +594,6 @@ public readonly struct UnrepresentableOutputReason : IEquatable<UnrepresentableO
 public readonly struct ScanStatus : IEquatable<ScanStatus>, IWireToken<ScanStatus>
 {
     private const string CompleteValue = "complete";
-    private const string TruncatedValue = "truncated";
     private const string ResourceLimitValue = "resource-limit";
 
     private readonly string? _value;
@@ -607,14 +606,11 @@ public readonly struct ScanStatus : IEquatable<ScanStatus>, IWireToken<ScanStatu
     /// <summary>The whole document was offered to recognition.</summary>
     public static ScanStatus Complete { get; } = new(CompleteValue);
 
-    /// <summary>The per-document region cap was reached with budget to spare.</summary>
-    public static ScanStatus Truncated { get; } = new(TruncatedValue);
-
     /// <summary>The work budget was spent, or the caller aborted.</summary>
     public static ScanStatus ResourceLimit { get; } = new(ResourceLimitValue);
 
     /// <summary>Whether this version of the SDK declares the token. False for a value a newer server sent.</summary>
-    public bool IsKnown => _value is CompleteValue or TruncatedValue or ResourceLimitValue;
+    public bool IsKnown => _value is CompleteValue or ResourceLimitValue;
 
     /// <summary>Decode a token a caller supplies; only a declared scan status is accepted.</summary>
     /// <param name="value">The wire token.</param>
@@ -810,6 +806,7 @@ public readonly struct RecognitionLimit : IEquatable<RecognitionLimit>, IWireTok
     private const string TransitionsValue = "transitions";
     private const string LookupsValue = "lookups";
     private const string LiveStatesValue = "live-states";
+    private const string SweepValue = "sweep";
 
     private readonly string? _value;
 
@@ -830,8 +827,11 @@ public readonly struct RecognitionLimit : IEquatable<RecognitionLimit>, IWireTok
     /// <summary>The live-state ceiling was reached.</summary>
     public static RecognitionLimit LiveStates { get; } = new(LiveStatesValue);
 
+    /// <summary>The sweep ceiling was reached: the bytes of text pattern and keyword searches pass over.</summary>
+    public static RecognitionLimit Sweep { get; } = new(SweepValue);
+
     /// <summary>Whether this version of the SDK declares the token. False for a value a newer server sent.</summary>
-    public bool IsKnown => _value is InputLengthValue or TransitionsValue or LookupsValue or LiveStatesValue;
+    public bool IsKnown => _value is InputLengthValue or TransitionsValue or LookupsValue or LiveStatesValue or SweepValue;
 
     /// <summary>Decode a token a caller supplies; only a declared recognition limit is accepted.</summary>
     /// <param name="value">The wire token.</param>

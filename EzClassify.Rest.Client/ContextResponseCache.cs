@@ -9,6 +9,49 @@ using System.Threading.Tasks;
 
 namespace EzClassify;
 
+/// <summary>
+/// The generation of one binding's cached results and connection state. Both
+/// caches share it and its lock, so a composition move starts a new generation
+/// and empties both in one step, and an answer is filed only when the
+/// generation it belongs to is still the current one.
+/// </summary>
+internal sealed class BindingGeneration
+{
+    internal readonly object Gate = new();
+
+    /// <summary>The current generation. Read and written under <see cref="Gate"/>.</summary>
+    internal int Current;
+}
+
+/// <summary>
+/// What one shared request learns on its way to the server and back: the
+/// generation it was sent in, and whether its own answer reported a
+/// composition move. The answer that reports a move belongs to the generation
+/// that move started, so it is filed there; any other answer belongs to the
+/// generation it was sent in.
+/// </summary>
+internal sealed class RequestScope
+{
+    internal RequestScope(CancellationToken token, int generation)
+    {
+        Token = token;
+        Generation = generation;
+    }
+
+    /// <summary>Cancels the shared request once its last caller has gone.</summary>
+    internal CancellationToken Token { get; }
+
+    /// <summary>
+    /// The generation the answer belongs to: the one the entry started in,
+    /// then the one its request is sent in, then the one a move it reports
+    /// starts. Written under the generation's lock.
+    /// </summary>
+    internal int Generation;
+
+    /// <summary>Whether the answer named a composition other than the recorded one. Written under the generation's lock.</summary>
+    internal bool ReportedMove;
+}
+
 internal sealed class ContextResponseCache
 {
     private sealed class Entry
@@ -19,14 +62,24 @@ internal sealed class ContextResponseCache
         internal LinkedListNode<Entry>? Node;
         internal DateTimeOffset Expires;
         internal int Waiters;
+        // Every caller walked away and the wire request was canceled, so an
+        // answer that still arrives is not filed.
+        internal bool Abandoned;
 
         internal Entry(string key) => Key = key;
     }
 
-    private readonly object _gate = new();
+    private readonly BindingGeneration _generation;
+    private readonly object _gate;
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly LinkedList<Entry> _order = new();
     private const int Limit = 500;
+
+    internal ContextResponseCache(BindingGeneration generation)
+    {
+        _generation = generation;
+        _gate = generation.Gate;
+    }
 
     /// <summary>
     /// The clock entry lifetimes are measured on. Only the cache reads it, so a
@@ -61,12 +114,13 @@ internal sealed class ContextResponseCache
         string key,
         TimeSpan ttl,
         bool pinned,
-        Func<CancellationToken, Task<T>> call,
+        Func<RequestScope, Task<T>> call,
         CancellationToken caller)
     {
         caller.ThrowIfCancellationRequested();
         Entry entry;
         var started = false;
+        var generation = 0;
         lock (_gate)
         {
             if (_entries.TryGetValue(key, out var found)
@@ -83,6 +137,7 @@ internal sealed class ContextResponseCache
                 entry.Node = _order.AddFirst(entry);
                 _entries[key] = entry;
                 started = true;
+                generation = _generation.Current;
                 while (_entries.Count > Limit)
                     Remove(_order.Last?.Value ?? throw new InvalidOperationException("Cache order is empty."));
             }
@@ -96,7 +151,7 @@ internal sealed class ContextResponseCache
                 entry.Waiters++;
         }
         if (started)
-            _ = RunAsync(entry, ttl, call);
+            _ = RunAsync(entry, generation, ttl, call);
         if (entry.Completion.Task.IsCompleted)
             return (T)await entry.Completion.Task.ConfigureAwait(false);
 
@@ -115,6 +170,7 @@ internal sealed class ContextResponseCache
                         if (entry.Waiters == 0)
                         {
                             Remove(entry);
+                            entry.Abandoned = true;
                             abort = true;
                         }
                     }
@@ -130,17 +186,22 @@ internal sealed class ContextResponseCache
         return (T)await entry.Completion.Task.ConfigureAwait(false);
     }
 
-    private async Task RunAsync<T>(Entry entry, TimeSpan ttl, Func<CancellationToken, Task<T>> call)
+    // The answer always reaches the entry's callers. It is filed only into the
+    // generation it belongs to, so a read in flight across a composition move
+    // never leaves the earlier composition's data behind.
+    private async Task RunAsync<T>(Entry entry, int generation, TimeSpan ttl, Func<RequestScope, Task<T>> call)
     {
         try
         {
-            var result = await call(entry.Source.Token).ConfigureAwait(false);
+            var scope = new RequestScope(entry.Source.Token, generation);
+            var result = await call(scope).ConfigureAwait(false);
+            if (result is null) throw new InvalidOperationException("A cached response cannot be null.");
             lock (_gate)
             {
+                if (scope.Generation == _generation.Current && !entry.Abandoned) File(entry, scope.ReportedMove);
+                else Remove(entry);
                 entry.Expires = Clock().Add(ttl);
-                entry.Completion.TrySetResult(result is null
-                    ? throw new InvalidOperationException("A cached response cannot be null.")
-                    : result);
+                entry.Completion.TrySetResult(result);
             }
         }
         catch (Exception error)
@@ -156,6 +217,19 @@ internal sealed class ContextResponseCache
         {
             entry.Source.Dispose();
         }
+    }
+
+    // A move empties the cache before the answer that reported it settles, so
+    // that answer is put back. Any other entry no longer in the table was
+    // cleared or evicted while in flight and stays out, and a key already
+    // taken, by this entry or a newer request, is left as it is.
+    private void File(Entry entry, bool reportedMove)
+    {
+        if (!reportedMove || _entries.ContainsKey(entry.Key)) return;
+        _entries[entry.Key] = entry;
+        entry.Node = _order.AddFirst(entry);
+        while (_entries.Count > Limit)
+            Remove(_order.Last?.Value ?? throw new InvalidOperationException("Cache order is empty."));
     }
 
     private void Remove(Entry entry)

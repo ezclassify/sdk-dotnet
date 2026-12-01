@@ -97,13 +97,11 @@ public class RequestSchemaConformanceTests
                 new[] { "L" }, "H", outputFormat: "banner", inputFormat: "portion")),
             ["scheme.diff"] = ("scheme/diff", c => c.Schemes!.Get("source").DiffAsync("H", "L", inputFormat: "portion")),
             ["scheme.notices"] = ("scheme/notices", c => c.Schemes!.Get("source").NoticesAsync(new[] { Level })),
-            ["scheme.view"] = ("scheme/view", c => c.Schemes!.Get("source").ViewAsync()),
             ["scheme.apply-preset"] = ("scheme/apply-preset", c => c.Schemes!.Get("source").ApplyPresetAsync(
                 "default-label", outputFormat: "banner")),
             ["guide.scan"] = ("guide/scan", c => c.Guide!.ScanAsync("secret text", guideId: "g1")),
             ["guide.evaluate"] = ("guide/evaluate", c => c.Guide!.EvaluateAsync("g1", new[] { "r1" })),
             ["guide.evaluateMany"] = ("guide/evaluate", c => c.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: "g1", ruleId: "r1") })),
-            ["guide.view"] = ("guide/view", c => c.Guide!.ViewAsync(guideId: "g1")),
             ["access.check"] = ("access/check", c => c.Access!.CheckAsync(
                 new[] { Level }, """{ "clearance": "high" }""", contextJson: """{ "orgs": ["org-1"] }""")),
             ["access.check-by-marking"] = ("access/check", c => c.Access!.CheckByMarkingAsync(
@@ -181,6 +179,8 @@ public class RequestSchemaConformanceTests
             [RoutePrefix + "scheme/scopes"] = c => c.Schemes!.Get("source").ScopesAsync(),
             [RoutePrefix + "scheme/label-presets"] = c => c.Schemes!.Get("source").LabelPresetsAsync(),
             [RoutePrefix + "scheme/describe-concept"] = c => c.Schemes!.Get("source").DescribeConceptAsync("HIGH", "level", view: "short"),
+            [RoutePrefix + "scheme/view"] = c => c.Schemes!.Get("source").ViewAsync(),
+            [RoutePrefix + "guide/view"] = c => c.Guide!.ViewAsync(guideId: "g1"),
             [RoutePrefix + "access/rules"] = c => c.Access!.RulesAsync(),
             [RoutePrefix + "crosswalk/describe"] = c => c.Crosswalk!.DescribeAsync(),
         };
