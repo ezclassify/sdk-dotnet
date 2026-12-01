@@ -677,11 +677,21 @@ class sealed EzClassify.EzClassifyClient : System.IDisposable
   property public System.String EngineSpecVersion { get; }
   property public System.String ResolvedVersion { get; }
 
+enum EzClassify.EzClassifyClientErrorKind
+  Other = 0
+  InvalidInput = 1
+  BodyLimit = 2
+  WorkLimit = 3
+  Unavailable = 4
+  Deadline = 5
+
 class sealed EzClassify.EzClassifyClientException : System.Exception, System.Runtime.Serialization.ISerializable
   ctor public .ctor(System.String message)
   ctor public .ctor(System.String message, System.Exception inner)
   ctor public .ctor(System.String message, System.Int32? statusCode)
   ctor public .ctor(System.String message, System.Int32? statusCode, System.Exception inner)
+  property public EzClassify.EzClassifyClientErrorKind Kind { get; }
+  property public EzClassify.RecognitionLimit? WorkLimit { get; }
   property public System.Int32? StatusCode { get; }
   property public System.String Code { get; }
   property public System.String Detail { get; }
@@ -1088,6 +1098,7 @@ struct EzClassify.RecognitionLimit : System.IEquatable<EzClassify.RecognitionLim
   property public static EzClassify.RecognitionLimit InputLength { get; }
   property public static EzClassify.RecognitionLimit LiveStates { get; }
   property public static EzClassify.RecognitionLimit Lookups { get; }
+  property public static EzClassify.RecognitionLimit Sweep { get; }
   property public static EzClassify.RecognitionLimit Transitions { get; }
 
 class sealed EzClassify.RecognitionResult : System.IEquatable<EzClassify.RecognitionResult>
@@ -1190,7 +1201,6 @@ class sealed EzClassify.ScanLimits : System.IEquatable<EzClassify.ScanLimits>
   ctor public .ctor(System.Int32 regionsFound, EzClassify.ScanStatus status)
   property public EzClassify.RecognitionLimit? LimitHit { get; set; }
   property public EzClassify.ScanStatus Status { get; }
-  property public System.Boolean? RegionsCapped { get; set; }
   property public System.Int32 RegionsFound { get; }
 
 class sealed EzClassify.ScanMatch : System.IEquatable<EzClassify.ScanMatch>
@@ -1224,7 +1234,6 @@ struct EzClassify.ScanStatus : System.IEquatable<EzClassify.ScanStatus>
   property public System.Boolean IsKnown { get; }
   property public static EzClassify.ScanStatus Complete { get; }
   property public static EzClassify.ScanStatus ResourceLimit { get; }
-  property public static EzClassify.ScanStatus Truncated { get; }
 
 class sealed EzClassify.SchemeContextFormats : System.IEquatable<EzClassify.SchemeContextFormats>
   ctor public .ctor(System.Collections.Generic.IReadOnlyList<System.String> whole, System.Collections.Generic.IReadOnlyList<System.String> part)

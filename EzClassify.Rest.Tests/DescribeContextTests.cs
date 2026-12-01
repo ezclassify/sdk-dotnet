@@ -13,9 +13,9 @@ namespace EzClassify.Tests;
 
 /// <summary>
 /// The Context description an integrator reads to record which component
-/// versions a decision was made against. It is connection state: read once and
-/// held, shared by racing callers, untouched by ClearCache, and dropped only when
-/// the composition moves.
+/// versions a decision was made against. It is connection state: read when the
+/// client connects and held, shared by racing callers, untouched by ClearCache,
+/// and dropped only when the composition moves.
 /// </summary>
 public class DescribeContextTests
 {
@@ -31,12 +31,18 @@ public class DescribeContextTests
     {
         private readonly Func<int, HttpResponseMessage> _reply;
         private TaskCompletionSource<bool>? _hold;
+        private int _holdAfter;
         internal int Requests;
         internal readonly List<(string Path, string? ContextToken)> Seen = new();
 
         internal DescribeHandler(Func<int, HttpResponseMessage> reply) => _reply = reply;
 
-        internal TaskCompletionSource<bool> Hold() => _hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Holds every request after the ones already sent.
+        internal TaskCompletionSource<bool> Hold()
+        {
+            _holdAfter = Volatile.Read(ref Requests);
+            return _hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -44,18 +50,31 @@ public class DescribeContextTests
             lock (Seen)
                 Seen.Add((request.RequestUri!.AbsolutePath,
                     request.Headers.TryGetValues("x-ezclassify-context-token", out var tokens) ? tokens.Single() : null));
-            // The first request is the binding probe; later ones are description reads.
-            if (count > 1 && _hold is { } hold) await hold.Task.WaitAsync(cancellationToken);
+            if (count > _holdAfter && _hold is { } hold) await hold.Task.WaitAsync(cancellationToken);
             return _reply(count);
         }
     }
 
-    private static HttpResponseMessage Reply(string body, string version = "1.0.0")
+    private const string FirstComposition = "c1";
+    private const string MovedComposition = "c2";
+
+    private static HttpResponseMessage Reply(string body, string version = "1.0.0", string composition = FirstComposition)
     {
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         response.Headers.TryAddWithoutValidation("X-EzClassify-Resolved-Version", version);
+        response.Headers.TryAddWithoutValidation("X-EzClassify-Resolved-Composition", composition);
         return response;
     }
+
+    // The connect read names the first composition and every later answer the
+    // moved one, so the first answer after connecting drops what connecting held.
+    private static HttpResponseMessage MovesAfterConnect(int count, string body) =>
+        Reply(body, composition: count == 1 ? FirstComposition : MovedComposition);
+
+    // Any answer naming the moved composition drops the held description; this
+    // one is the wrong shape for process, which does not matter here.
+    private static Task MoveTheCompositionAsync(EzClassifyClient client) =>
+        Assert.ThrowsAsync<JsonException>(() => client.Scheme!.ProcessAsync("H"));
 
     private static async Task<(EzClassifyClient Client, HttpClient Http)> ConnectAsync(DescribeHandler handler, string? version = "1.0.0")
     {
@@ -143,17 +162,18 @@ public class DescribeContextTests
         var second = await client.DescribeContextAsync();
 
         Assert.Same(first, second);
-        // The connect probe and the one description read.
-        Assert.Equal(2, handler.Requests);
+        // Connecting read it; nothing after that reached the server.
+        Assert.Equal(1, handler.Requests);
     }
 
     [Fact]
     public async Task RacingCallersShareOneRequestAndOneCancelsAlone()
     {
-        var handler = new DescribeHandler(_ => Reply(Description));
+        var handler = new DescribeHandler(count => MovesAfterConnect(count, Description));
         var (client, http) = await ConnectAsync(handler);
         using var _ = http;
         using var __ = client;
+        await MoveTheCompositionAsync(client);
         var hold = handler.Hold();
         using var cancel = new CancellationTokenSource();
 
@@ -164,58 +184,89 @@ public class DescribeContextTests
         hold.SetResult(true);
 
         Assert.Equal("c", (await staying).Id);
-        Assert.Equal(2, handler.Requests);
+        // Connect, the answer that moved the composition, and one shared read.
+        Assert.Equal(3, handler.Requests);
     }
 
     [Fact]
     public async Task AFailedOrMalformedReadIsNotHeld()
     {
-        var handler = new DescribeHandler(count => count == 2 ? Reply("{}") : Reply(Description));
+        var handler = new DescribeHandler(count => count == 3 ? MovesAfterConnect(count, "{}") : MovesAfterConnect(count, Description));
         var (client, http) = await ConnectAsync(handler);
         using var _ = http;
         using var __ = client;
+        await MoveTheCompositionAsync(client);
 
         await Assert.ThrowsAsync<JsonException>(() => client.DescribeContextAsync());
         Assert.Equal("c", (await client.DescribeContextAsync()).Id);
+        Assert.Equal(4, handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("1.0.0")]
+    [InlineData("latest")]
+    public async Task TheDescriptionIsDroppedWhenTheCompositionMoves(string version)
+    {
+        string resolved = "1.0.0";
+        var handler = new DescribeHandler(count => Reply(
+            Description.Replace("\"version\":\"1.0.0\",\"description\"", $"\"version\":\"{resolved}\",\"description\""),
+            resolved,
+            count == 1 ? FirstComposition : MovedComposition));
+        var (client, http) = await ConnectAsync(handler, version);
+        using var _ = http;
+        using var __ = client;
+
+        resolved = "1.0.1";
+        await MoveTheCompositionAsync(client);
+        var after = await client.DescribeContextAsync();
+
+        Assert.Equal("1.0.1", after.Version);
         Assert.Equal(3, handler.Requests);
     }
 
     [Fact]
-    public async Task ALatestBindingDropsTheDescriptionWhenTheCompositionMoves()
+    public async Task AnAnswerWithoutACompositionChangesNothing()
     {
-        string resolved = "1.0.0";
-        var handler = new DescribeHandler(_ => Reply(Description.Replace("\"version\":\"1.0.0\",\"description\"", $"\"version\":\"{resolved}\",\"description\""), resolved));
-        var (client, http) = await ConnectAsync(handler, version: null);
+        var handler = new DescribeHandler(count => count == 1
+            ? Reply(Description)
+            : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":"not_found"}""") });
+        var (client, http) = await ConnectAsync(handler);
         using var _ = http;
         using var __ = client;
+
+        await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Scheme!.ProcessAsync("H"));
         await client.DescribeContextAsync();
 
-        resolved = "1.0.1";
-        // Any response naming the new version tells the client the composition moved.
-        await Assert.ThrowsAnyAsync<Exception>(() => client.Scheme!.SummaryAsync());
-        var after = await client.DescribeContextAsync();
-
-        Assert.Equal("1.0.1", after.Version);
+        Assert.Equal(2, handler.Requests);
     }
 
     // An omitted version lets the server choose: the Context token's default
-    // version, or the newest published. The runtime answers the latest path under
-    // a token with the token's default, so the binding probe and the description
-    // both ask for latest and the client refuses nothing.
+    // version, or the newest published. The bare Context URL lists versions, so
+    // the description is read at latest; operations carry no version segment,
+    // and a scheme resource is read at the concrete version the description names.
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     public async Task AnOmittedVersionUnderAContextTokenDescribesTheVersionTheServerChose(string? version)
     {
-        var handler = new DescribeHandler(_ => Reply(Description));
+        var handler = new DescribeHandler(count => count == 3 ? Reply("[]") : Reply(Description));
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:8080") };
         using var client = await EzClassifyClient.ConnectAsync(
             http, "c", version, new RestClientCredentials(accessToken: null, contextToken: "ctx-token"));
 
         var description = await client.DescribeContextAsync();
+        await Assert.ThrowsAsync<JsonException>(() => client.Scheme!.ProcessAsync("H"));
+        Assert.Empty(await client.Scheme!.ScopesAsync());
 
         Assert.Equal(("c", "1.0.0"), (description.Id, client.ResolvedVersion));
-        Assert.Equal(new[] { ("/v1/ctx/c/latest", (string?)"ctx-token"), ("/v1/ctx/c/latest", "ctx-token") }, handler.Seen);
+        Assert.Equal(
+            new[]
+            {
+                ("/v1/ctx/c/latest", (string?)"ctx-token"),
+                ("/v1/ctx/c/scheme/process", "ctx-token"),
+                ("/v1/ctx/c/1.0.0/scheme/scopes", "ctx-token"),
+            },
+            handler.Seen);
     }
 
     [Fact]

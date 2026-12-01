@@ -87,6 +87,50 @@ public class ClientTransportFailureTests
         await Assert.ThrowsAsync<ArgumentException>(
             () => EzClassifyClient.ConnectAsync("http://localhost:8080", "", null));
     }
+
+    // The refusals a caller branches on are told apart by status and code, the
+    // way the contract declares them, and a status or code alone does not make
+    // one: a 413 without a code and a 400 the engine did not raise stay Other.
+    [Theory]
+    [InlineData(400, """{"error":"bad","code":"INVALID_INPUT","detail":"body: text"}""", EzClassifyClientErrorKind.InvalidInput, null)]
+    [InlineData(400, """{"error":"Missing required field: input"}""", EzClassifyClientErrorKind.Other, null)]
+    [InlineData(413, """{"error":"too big","code":"BODY_LIMIT"}""", EzClassifyClientErrorKind.BodyLimit, null)]
+    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT","detail":"workLimit: sweep"}""", EzClassifyClientErrorKind.WorkLimit, "sweep")]
+    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT","detail":"workLimit: newer-limit"}""", EzClassifyClientErrorKind.WorkLimit, "newer-limit")]
+    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT"}""", EzClassifyClientErrorKind.WorkLimit, null)]
+    [InlineData(413, """{"error":"too big"}""", EzClassifyClientErrorKind.Other, null)]
+    [InlineData(503, """{"error":"The service is busy; retry shortly."}""", EzClassifyClientErrorKind.Unavailable, null)]
+    [InlineData(504, """{"error":"Request timed out"}""", EzClassifyClientErrorKind.Deadline, null)]
+    [InlineData(500, """{"error":"boom"}""", EzClassifyClientErrorKind.Other, null)]
+    public async Task RefusalsCarryTheirKindAndTheWorkLimitReached(int status, string body, EzClassifyClientErrorKind kind, string? workLimit)
+    {
+        using var http = new HttpClient(new MockHttpHandler(body, (HttpStatusCode)status))
+        { BaseAddress = new Uri("http://localhost:8080/") };
+        using var client = new EzClassifyClient(http);
+
+        var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
+
+        Assert.Equal(status, error.StatusCode);
+        Assert.Equal(kind, error.Kind);
+        Assert.Equal(workLimit, error.WorkLimit?.ToWire());
+        if (workLimit == "sweep") Assert.Equal(RecognitionLimit.Sweep, error.WorkLimit);
+    }
+
+    [Fact]
+    public async Task TheClientsOwnTimeoutIsNotTheServersDeadline()
+    {
+        using var http = new HttpClient(new NeverRespondingHandler())
+        {
+            BaseAddress = new Uri("http://localhost:8080/"),
+            Timeout = TimeSpan.FromMilliseconds(50),
+        };
+        using var client = new EzClassifyClient(http);
+
+        var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
+
+        Assert.Equal(EzClassifyClientErrorKind.Other, error.Kind);
+        Assert.Null(error.StatusCode);
+    }
 }
 
 public class ClientBaseUrlGuardTests

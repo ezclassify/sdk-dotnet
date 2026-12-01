@@ -22,9 +22,10 @@ internal sealed record CachePlanOutcome(string Operation, string Case, object? V
 /// <para>One cache-enabled client serves every step of the plan. It is built the
 /// way an integrator builds it, with the cache options given at connect, holds a
 /// static Context carrier and is connected before the first step; connect traffic
-/// is not counted. The cache reads a test clock the plan advances. Each caller of
-/// a concurrent step is a real call through the public method, and the runner
-/// observes that every one has joined the in-flight entry before the step ends.</para>
+/// is counted only when the plan's client block sets <c>countConnect</c>. The
+/// cache reads a test clock the plan advances. Each caller of a concurrent step
+/// is a real call through the public method, and the runner observes that every
+/// one has joined the in-flight entry before the step ends.</para>
 /// </summary>
 internal sealed class CachePlanRunner : IAsyncDisposable
 {
@@ -42,8 +43,11 @@ internal sealed class CachePlanRunner : IAsyncDisposable
     private readonly Dictionary<string, Task<CachePlanOutcome>> _callers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _cancels = new(StringComparer.Ordinal);
 
-    private CachePlanRunner(JsonNode plan, WireCorpus corpus, string denialCase, CachePlanTransport transport, HttpClient http, EzClassifyClient client)
+    private readonly IReadOnlySet<string> _resourceRoutes;
+
+    private CachePlanRunner(JsonNode plan, WireCorpus corpus, string denialCase, CachePlanTransport transport, HttpClient http, EzClassifyClient client, IReadOnlySet<string> resourceRoutes)
     {
+        _resourceRoutes = resourceRoutes;
         _plan = plan;
         _corpus = corpus;
         _denialCase = denialCase;
@@ -56,22 +60,32 @@ internal sealed class CachePlanRunner : IAsyncDisposable
     /// <summary>
     /// Build the plan's client over the recorded transport.
     /// </summary>
-    public static async Task<CachePlanRunner> StartAsync(JsonNode plan, WireCorpus corpus, string denialCase)
+    /// <param name="plan">The plan to run.</param>
+    /// <param name="corpus">The wire corpus its case ids refer to.</param>
+    /// <param name="denialCase">The case whose recorded answer is the denial-shaped 404.</param>
+    /// <param name="resourceRoutes">The routes of the scheme resource reads.</param>
+    public static async Task<CachePlanRunner> StartAsync(JsonNode plan, WireCorpus corpus, string denialCase, IReadOnlySet<string> resourceRoutes)
     {
         var block = plan["client"]!;
         var binding = block["binding"]!.GetValue<string>();
-        // A client with no version asks for latest by name, which is also how a
-        // token-defaulted binding reaches the server from this SDK: it always
-        // sends the version segment, and the carrier lets the server settle it.
-        string? version = binding == "pinned" ? PinnedVersion : null;
+        // A pinned binding names its version and an unpinned one asks for latest
+        // by name. A token-defaulted binding names none: the carrier supplies it
+        // and operation paths carry no version segment.
+        var version = binding switch
+        {
+            "pinned" => PinnedVersion,
+            "unpinned" => "latest",
+            "token-defaulted" => null,
+            _ => throw new InvalidOperationException($"unknown binding {binding}"),
+        };
         var context = block["context"]?.GetValue<string>() ?? "ez-full";
         var options = new ContextCacheOptions { Enabled = true };
 
-        var transport = new CachePlanTransport(corpus, version ?? "latest");
+        var transport = new CachePlanTransport(corpus, binding, version, resourceRoutes);
         var http = new HttpClient(transport) { BaseAddress = new Uri("http://plan.invalid/") };
         var client = await EzClassifyClient.ConnectAsync(http, context, version, Carrier, options);
-        transport.ResetCounts();
-        return new CachePlanRunner(plan, corpus, denialCase, transport, http, client);
+        if (block["countConnect"] is null) transport.ResetCounts();
+        return new CachePlanRunner(plan, corpus, denialCase, transport, http, client, resourceRoutes);
     }
 
     /// <summary>Execute every step, in order.</summary>
@@ -94,10 +108,15 @@ internal sealed class CachePlanRunner : IAsyncDisposable
             case "advanceClock": _clock.Advance(step["ms"]!.GetValue<long>()); break;
             case "respond": Respond(step); break;
             case "quiesce": await WaitUntilAsync(() => _client.PendingCacheCallers == 0, "background work to finish"); break;
+            case "clearCache": _client.ClearCache(); break;
+            case "load":
+            case "readLoaded":
+                throw new InvalidOperationException("profileLoad is not applicable to this SDK; the plan must not be run");
             case "mutateResult": await MutateAsync(step["caller"]!.GetValue<string>()); break;
             case "expectOk": await ExpectOkAsync(step); break;
             case "expectError": await ExpectErrorAsync(step); break;
             case "expectWireCount": ExpectWireCount(step); break;
+            case "expectWireTotal": ExpectWireTotal(step); break;
             case "expectWireAborted": ExpectWireAborted(step); break;
             case "expectIndependentResults": await ExpectIndependentAsync(step); break;
             default: throw new InvalidOperationException($"unknown step {step["step"]}");
@@ -189,8 +208,8 @@ internal sealed class CachePlanRunner : IAsyncDisposable
             case "denial-404":
                 _transport.ScriptDenial(Case(step), _denialCase);
                 break;
-            case "resolved-version":
-                _transport.MoveResolvedVersion(step["version"]!.GetValue<string>());
+            case "resolved-composition":
+                _transport.MoveComposition(step["composition"]!.GetValue<string>(), step["version"]?.GetValue<string>());
                 break;
             default:
                 throw new InvalidOperationException($"unknown synthetic response {step["synthetic"]}");
@@ -219,6 +238,15 @@ internal sealed class CachePlanRunner : IAsyncDisposable
     private void ExpectWireCount(JsonNode step) =>
         Assert.Equal(step["count"]!.GetValue<int>(), _transport.Count(Case(step)));
 
+    private void ExpectWireTotal(JsonNode step)
+    {
+        var cases = step["cases"]!.AsArray().Select(n => n!.GetValue<string>()).ToList();
+        Assert.True(_transport.Misses.Count == 0, "the client sent requests no recorded case matches:\n" + string.Join("\n", _transport.Misses));
+        Assert.True(_transport.Total <= step["atMost"]!.GetValue<int>(),
+            $"the client sent {_transport.Total} requests, more than {step["atMost"]}");
+        Assert.Equal(_transport.Total, cases.Sum(_transport.Count));
+    }
+
     private void ExpectWireAborted(JsonNode step) =>
         Assert.Equal(step["aborted"]!.GetValue<bool>(), _transport.Aborted(Case(step)));
 
@@ -241,7 +269,7 @@ internal sealed class CachePlanRunner : IAsyncDisposable
 
     private async Task<string> FreshDecodeAsync(CachePlanOutcome outcome)
     {
-        var transport = new CachePlanTransport(_corpus, PinnedVersion);
+        var transport = new CachePlanTransport(_corpus, "pinned", PinnedVersion, _resourceRoutes);
         using var http = new HttpClient(transport) { BaseAddress = new Uri("http://plan.invalid/") };
         var context = _plan["client"]!["context"]?.GetValue<string>() ?? "ez-full";
         using var client = await EzClassifyClient.ConnectAsync(

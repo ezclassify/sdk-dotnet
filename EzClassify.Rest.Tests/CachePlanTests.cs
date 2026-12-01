@@ -19,11 +19,8 @@ namespace EzClassify.Tests;
 /// plans allow a port to declare absent. <c>explicitNullMember</c>: this SDK's
 /// request members are optional parameters, and an unset one is always omitted
 /// from the body, so no public call can send a null member.
-/// <c>sharedRouteOperations</c>: CACHE-SEMANTICS.md binds C05 only to a port
-/// with two operations over the same route and body. The two public calls over
-/// the check route post different bodies, assertions from
-/// <c>Access.CheckAsync</c> and a marking from <c>Access.CheckByMarkingAsync</c>,
-/// so no two public operations share a route and body.</para>
+/// <c>profileLoad</c>: this SDK serves no synchronous adapter, so it offers no
+/// <c>load()</c>.</para>
 /// </summary>
 public class CachePlanTests
 {
@@ -34,12 +31,18 @@ public class CachePlanTests
     private static readonly IReadOnlySet<string> NotApplicable = new HashSet<string>(StringComparer.Ordinal)
     {
         "explicitNullMember",
+        "profileLoad",
     };
 
     private static readonly JsonNode Plans = JsonNode.Parse(File.ReadAllText(
         Path.Combine(WireCorpus.FindRepoRoot(), "vendor", "spec", "cache", "v1", "plans.json")))!;
 
     private static IEnumerable<JsonNode> AllPlans => Plans["plans"]!.AsArray().Select(plan => plan!);
+
+    private static readonly IReadOnlySet<string> ResourceRoutes = Plans["operations"]!.AsArray()
+        .Where(operation => operation!["treatment"]!.GetValue<string>() == "resource")
+        .Select(operation => operation!["route"]!.GetValue<string>())
+        .ToHashSet(StringComparer.Ordinal);
 
     private static bool Applies(JsonNode plan) =>
         !plan["capabilities"]!.AsArray().Any(capability => NotApplicable.Contains(capability!.GetValue<string>()));
@@ -57,7 +60,7 @@ public class CachePlanTests
     public async Task PlanHolds(string id)
     {
         var plan = AllPlans.Single(candidate => candidate["id"]!.GetValue<string>() == id);
-        await using var runner = await CachePlanRunner.StartAsync(plan, WireCorpus.Vendored, Plans["denialCase"]!.GetValue<string>());
+        await using var runner = await CachePlanRunner.StartAsync(plan, WireCorpus.Vendored, Plans["denialCase"]!.GetValue<string>(), ResourceRoutes);
         await runner.RunAsync();
     }
 
@@ -93,11 +96,12 @@ public class CachePlanTests
     {
         static IEnumerable<string> Covers(JsonNode plan) => plan["covers"]!.AsArray().Select(id => id!.GetValue<string>());
         var covered = AllPlans.Where(Applies).SelectMany(Covers).ToHashSet();
-        var planned = AllPlans.SelectMany(Covers).ToHashSet();
-        var missing = Plans["checklist"]!.AsArray().Select(item => item!["id"]!.GetValue<string>())
-            .Where(id => !covered.Contains(id) && !planned.Contains(id));
-        Assert.Empty(missing);
-        Assert.Empty(planned.Except(covered));
+        var absentOnly = AllPlans.Where(plan => !Applies(plan)).SelectMany(Covers).Except(covered).ToHashSet();
+        var unrun = Plans["checklist"]!.AsArray().Select(item => item!["id"]!.GetValue<string>())
+            .Where(id => !covered.Contains(id) && !absentOnly.Contains(id));
+        Assert.Empty(unrun);
+        // C18 is the profile load, which only a port serving a synchronous adapter runs.
+        Assert.Equal(new[] { "C18" }, absentOnly.OrderBy(id => id, StringComparer.Ordinal));
     }
 
     // An unset optional member is always omitted, so the one plan that needs an

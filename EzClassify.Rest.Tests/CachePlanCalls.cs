@@ -49,6 +49,8 @@ internal static class CachePlanCalls
         ["scheme.describeConcept|ctx-scheme-describe-concept.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.DescribeConceptAsync("OPEN", "level", cancellationToken: ct)),
         ["scheme.describeConcept|ctx-scheme-describe-concept.unknown-concept"] = async (c, ct, _, _) => Of(await c.Scheme!.DescribeConceptAsync("NOPE", "level", cancellationToken: ct)),
         ["access.describeAllAccessRules|ctx-access-rules.ok"] = async (c, ct, _, _) => Of(await c.Access!.RulesAsync(ct)),
+        ["scheme.buildSchemeView|ctx-scheme-view.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.ViewAsync(ct)),
+        ["guide.buildGuideView|ctx-guide-view.ok"] = async (c, ct, _, _) => Of(await c.Guide!.ViewAsync(cancellationToken: ct)),
 
         // -- decisions -----------------------------------------------------------
         ["access.check|ctx-access-check.assertions"] = async (c, ct, _, context) => Of(await c.Access!.CheckAsync(new[] { Open }, Clearance, context, cancellationToken: ct)),
@@ -70,14 +72,13 @@ internal static class CachePlanCalls
         ["context.translate|ctx-crosswalk-translate.not-selected"] = async (c, ct, _, _) => Of(await c.Crosswalk!.TranslateAsync("ez-gated-to-ez-test", "SENSITIVE / EXPORT", ct)),
 
         // -- uncached ------------------------------------------------------------
-        ["scheme.buildSchemeView|ctx-scheme-view.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.ViewAsync(ct)),
         ["scheme.checkCoverage|ctx-scheme-check-coverage.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.CheckCoverageAsync(new[] { "OPEN" }, "SENSITIVE", cancellationToken: ct)),
         ["scheme.collectNotices|ctx-scheme-notices.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.NoticesAsync(new[] { Open }, ct)),
         ["guide.scan|ctx-guide-scan.ok"] = async (c, ct, _, _) => Of(await c.Guide!.ScanAsync("This paragraph is confidential.", cancellationToken: ct)),
         ["guide.evaluate|ctx-guide-evaluate.ok"] = async (c, ct, _, _) => Of(await c.Guide!.EvaluateAsync("ez-test", new[] { "rule-sensitive" }, ct)),
-        ["guide.buildGuideView|ctx-guide-view.ok"] = async (c, ct, _, _) => Of(await c.Guide!.ViewAsync(cancellationToken: ct)),
 
-        // -- scheme resources: per-call operations that reach the server every time --
+        // -- connection state: the description and the held scheme resources --
+        ["context.describe|ctx-describe.ok"] = async (c, ct, _, _) => Of(await c.DescribeContextAsync(ct)),
         ["scheme.summary|ctx-scheme-summary.full"] = async (c, ct, _, _) => Of(await c.Scheme!.SummaryAsync(cancellationToken: ct)),
         ["scheme.concepts|ctx-scheme-concepts.full"] = async (c, ct, _, _) => Of(await c.Scheme!.ConceptsAsync(cancellationToken: ct)),
         ["scheme.categories|ctx-scheme-categories.full"] = async (c, ct, _, _) => Of(await c.Scheme!.CategoriesAsync(cancellationToken: ct)),

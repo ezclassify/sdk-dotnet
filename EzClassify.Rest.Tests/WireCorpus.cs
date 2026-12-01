@@ -76,8 +76,10 @@ internal sealed class WireCorpus
             var request = item!["request"]!;
             var response = item["response"]!.AsObject();
             // A recorded body of JSON null reads as a null node, the same as no
-            // body at all, so the text is kept to replay it as recorded.
-            var responseText = response.TryGetPropertyValue("body", out var recordedBody)
+            // body at all, so the text is kept to replay it as recorded. A 304
+            // has no body in HTTP, so its recorded null is replayed as none.
+            var status = response["status"]!.GetValue<int>();
+            var responseText = response.TryGetPropertyValue("body", out var recordedBody) && status != 304
                 ? recordedBody?.ToJsonString() ?? "null"
                 : "";
             cases.Add(new WireCase(
@@ -88,7 +90,7 @@ internal sealed class WireCorpus
                 request.AsObject().ContainsKey("body"),
                 Strings(request["headers"]),
                 item["auth"]?["credential"]?.GetValue<string>() ?? "none",
-                response["status"]!.GetValue<int>(),
+                status,
                 recordedBody?.DeepClone(),
                 responseText,
                 Strings(response["headers"])));

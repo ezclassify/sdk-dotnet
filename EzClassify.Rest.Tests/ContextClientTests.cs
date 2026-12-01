@@ -969,6 +969,7 @@ public class ContextClientTests
             Assert.Single(view.Result.Categories);
             Assert.Equal("Level", view.Result.Categories[0].Label);
             Assert.Single(view.Result.Categories[0].Items);
+            Assert.Equal("GET", handler.Requests[^1].Method);
             Assert.Equal("/v1/ctx/acme-marking/1.0.0/scheme/view", handler.Requests[^1].Path);
         }
     }
@@ -1905,7 +1906,8 @@ public class ContextClientTests
             var view = await client.Guide!.ViewAsync("g1");
             Assert.Equal("Guide", view.Result.Name);
             Assert.Single(view.Result.Uncategorized);
-            Assert.Equal("/v1/ctx/acme-marking/1.0.0/guide/view", handler.Requests[^1].Path);
+            Assert.Equal("GET", handler.Requests[^1].Method);
+            Assert.Equal("/v1/ctx/acme-marking/1.0.0/guide/view?guideId=g1", handler.Requests[^1].Path);
         }
     }
 

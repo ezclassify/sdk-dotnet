@@ -23,10 +23,12 @@ public class ContextResponseCacheTests
             Task.FromResult(_reply(request.RequestUri?.AbsolutePath ?? ""));
     }
 
-    private static HttpResponseMessage Response(string body, HttpStatusCode status = HttpStatusCode.OK, string version = "1.0.0")
+    private static HttpResponseMessage Response(
+        string body, HttpStatusCode status = HttpStatusCode.OK, string version = "1.0.0", string composition = "c1")
     {
         var response = new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         response.Headers.TryAddWithoutValidation("X-EzClassify-Resolved-Version", version);
+        response.Headers.TryAddWithoutValidation("X-EzClassify-Resolved-Composition", composition);
         return response;
     }
 
@@ -108,15 +110,21 @@ public class ContextResponseCacheTests
         Assert.Equal(expectedProcessCalls, Volatile.Read(ref processCalls));
     }
 
-    [Fact]
-    public async Task ResolvedVersionChangeClearsEarlierRead()
+    // The composition is the only invalidation signal. A resolved version that
+    // moves under the same composition is reported, and drops nothing.
+    [Theory]
+    [InlineData("c1", 2)]
+    [InlineData("c2", 3)]
+    public async Task OnlyACompositionChangeClearsEarlierRead(string secondComposition, int expectedProcessCalls)
     {
         var processCalls = 0;
         using var http = new HttpClient(new SequenceHandler(path =>
         {
             if (!path.EndsWith("/scheme/process", StringComparison.Ordinal)) return Response(ContextProbe.Body);
             var count = Interlocked.Increment(ref processCalls);
-            return Response(ProcessResponse, version: count == 1 ? "1.0.0" : "2.0.0");
+            return count == 1
+                ? Response(ProcessResponse)
+                : Response(ProcessResponse, version: "2.0.0", composition: secondComposition);
         }))
         { BaseAddress = new Uri("http://localhost:8080") };
         using var client = await EzClassifyClient.ConnectAsync(http, "c", "latest");
@@ -124,7 +132,7 @@ public class ContextResponseCacheTests
         await client.Scheme!.ProcessAsync("H");
         await client.Scheme.ProcessAsync("L");
         await client.Scheme.ProcessAsync("H");
-        Assert.Equal(3, Volatile.Read(ref processCalls));
+        Assert.Equal(expectedProcessCalls, Volatile.Read(ref processCalls));
         Assert.Equal("2.0.0", client.ResolvedVersion);
     }
 
