@@ -525,9 +525,6 @@ internal static class ResultParser
                 status: new ScanStatus(JsonRead.RequiredString(limits, "status")))
             {
                 LimitHit = WireToken.ReadOptional<RecognitionLimit>(JsonRead.OptionalString(limits, "limitHit")),
-                RegionsCapped = limits.TryGetProperty("regionsCapped", out var rc) && rc.ValueKind is JsonValueKind.True or JsonValueKind.False
-                    ? rc.GetBoolean()
-                    : null,
             });
     }
 
