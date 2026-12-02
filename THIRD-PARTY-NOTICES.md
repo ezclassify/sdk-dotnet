@@ -21,7 +21,7 @@ because they are not part of the distributed runtime.
 The following non-first-party packages are pulled in, directly or
 transitively, by the published packages above.
 
-### Microsoft.Bcl.AsyncInterfaces 10.0.13
+### Microsoft.Bcl.AsyncInterfaces 10.0.15
 
 - License: MIT
 - Copyright: © Microsoft Corporation. All rights reserved.
@@ -35,7 +35,7 @@ transitively, by the published packages above.
 - Project: https://github.com/dotnet/maintenance-packages
 - Used by: `EzClassify.Rest.Client`
 
-### System.IO.Pipelines 10.0.13
+### System.IO.Pipelines 10.0.15
 
 - License: MIT
 - Copyright: © Microsoft Corporation. All rights reserved.
@@ -63,14 +63,14 @@ transitively, by the published packages above.
 - Project: https://github.com/dotnet/maintenance-packages
 - Used by: `EzClassify.Rest.Client`
 
-### System.Text.Encodings.Web 10.0.13
+### System.Text.Encodings.Web 10.0.15
 
 - License: MIT
 - Copyright: © Microsoft Corporation. All rights reserved.
 - Project: https://dot.net/
 - Used by: `EzClassify.Rest.Client`
 
-### System.Text.Json 10.0.13
+### System.Text.Json 10.0.15
 
 - License: MIT
 - Copyright: © Microsoft Corporation. All rights reserved.
