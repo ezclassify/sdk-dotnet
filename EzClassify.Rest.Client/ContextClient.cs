@@ -1062,28 +1062,64 @@ public sealed class ContextDocumentOps
     /// <returns>The Context envelope carrying the audit report.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public Task<ContextDocumentAuditResult> AuditAsync(string text, CancellationToken cancellationToken = default) =>
-        AuditAsync(text, guideDeterminations: null, responseProfile: null, cancellationToken);
+        AuditAsync(text, guideDeterminations: null, responseProfile: null, cancellationToken: cancellationToken);
 
-    /// <summary>Run a document audit with optional analyst determinations and response projection.</summary>
+    /// <summary>Run a document audit with optional analyst determinations, response projection, document date and actor.</summary>
     /// <param name="text">Document text to audit.</param>
-    /// <param name="guideDeterminations">Analyst determinations to fold into the audit, or null.</param>
+    /// <param name="guideDeterminations">Analyst determinations to fold into the audit, or null. A determination naming a finding the document does not hold is ignored.</param>
     /// <param name="responseProfile">Optional projection controlling how much of the report the server returns.</param>
+    /// <param name="documentDate">The document's date, <c>YYYY-MM-DD</c>, which a guide's duration in years counts from. Without it such a duration is not resolved.</param>
+    /// <param name="actor">The person applying guidance, as your application identified them. Without it no marking names a person.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the audit report.</returns>
+    /// <exception cref="ArgumentException"><paramref name="documentDate"/> is not a real calendar date in <c>YYYY-MM-DD</c> form, or <paramref name="actor"/> has an empty id or name.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextDocumentAuditResult> AuditAsync(
         string text,
         GuideDeterminationInput? guideDeterminations,
         DocumentResponseProfile? responseProfile = null,
+        string? documentDate = null,
+        GuideActor? actor = null,
         CancellationToken cancellationToken = default)
     {
-        var body = new Dictionary<string, object?> { ["text"] = text };
-        if (guideDeterminations is not null) body["guideDeterminations"] = CtxPayload.GuideDeterminations(guideDeterminations);
-        if (responseProfile is not null) body["responseProfile"] = responseProfile.Value.ToWire();
+        var body = CtxPayload.DocumentBody(text, guideDeterminations, responseProfile, documentDate, actor);
         var json = await _client.PostCtxAsync("document/audit", body, cancellationToken).ConfigureAwait(false);
         return ContextResultParser.ParseContextDocumentAuditResult(json);
     }
 
+    /// <summary>
+    /// Record one person's decision on a guide finding and receive the audit of
+    /// the document that decision leads to. The decision replaces any
+    /// determination on the same finding. The call is never cached and is sent
+    /// exactly once: after a connection failure it is not repeated, because the
+    /// server may already have recorded it.
+    /// </summary>
+    /// <param name="text">The document text the decision was made on.</param>
+    /// <param name="decision">The decision, naming a finding the document holds.</param>
+    /// <param name="actor">The person deciding, as your application identified them. The runtime does not verify it.</param>
+    /// <param name="guideDeterminations">Other analyst determinations for the same document, or null.</param>
+    /// <param name="responseProfile">Optional projection controlling how much of the audit the server returns. The decision record is always returned in full.</param>
+    /// <param name="documentDate">The document's date, <c>YYYY-MM-DD</c>, which a guide's duration in years counts from.</param>
+    /// <param name="cancellationToken">Cancels the request.</param>
+    /// <returns>The Context envelope carrying the record, whether the runtime kept it, and the audit.</returns>
+    /// <exception cref="ArgumentException"><paramref name="documentDate"/> is not a real calendar date in <c>YYYY-MM-DD</c> form, or <paramref name="actor"/> has an empty id or name.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request (a finding the document does not hold is refused with code <c>INVALID_INPUT</c> and detail <c>unknown-finding</c>), could not be reached, or did not answer within the request timeout.</exception>
+    public async Task<ContextDocumentDecisionResult> DecideAsync(
+        string text,
+        GuideFindingDetermination decision,
+        GuideActor actor,
+        GuideDeterminationInput? guideDeterminations = null,
+        DocumentResponseProfile? responseProfile = null,
+        string? documentDate = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (decision is null) throw new ArgumentNullException(nameof(decision));
+        if (actor is null) throw new ArgumentNullException(nameof(actor));
+        var body = CtxPayload.DocumentBody(text, guideDeterminations, responseProfile, documentDate, actor);
+        body["decision"] = CtxPayload.FindingDetermination(decision);
+        var json = await _client.PostCtxAsync("document/decision", body, cancellationToken).ConfigureAwait(false);
+        return ContextResultParser.ParseContextDocumentDecisionResult(json);
+    }
 }
 
 /// <summary>Helpers for building payload-only context request bodies.</summary>
@@ -1229,22 +1265,56 @@ internal static class CtxPayload
         return list;
     }
 
+    /// <summary>
+    /// The body the document operations share: the text, and the determinations,
+    /// projection, document date and actor the caller supplied. A date that is
+    /// not a real calendar date and an actor with nothing in it are refused
+    /// here, before anything is sent.
+    /// </summary>
+    public static Dictionary<string, object?> DocumentBody(
+        string text,
+        GuideDeterminationInput? guideDeterminations,
+        DocumentResponseProfile? responseProfile,
+        string? documentDate,
+        GuideActor? actor)
+    {
+        if (text is null) throw new ArgumentNullException(nameof(text));
+        var body = new Dictionary<string, object?> { ["text"] = text };
+        if (guideDeterminations is not null) body["guideDeterminations"] = GuideDeterminations(guideDeterminations);
+        if (responseProfile is not null) body["responseProfile"] = responseProfile.Value.ToWire();
+        if (documentDate is not null)
+        {
+            if (!System.DateTime.TryParseExact(documentDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
+                throw new ArgumentException("A document date must be a real calendar date written YYYY-MM-DD.", nameof(documentDate));
+            body["documentDate"] = documentDate;
+        }
+        if (actor is not null)
+        {
+            if (string.IsNullOrEmpty(actor.Id) || string.IsNullOrEmpty(actor.Name))
+                throw new ArgumentException("An actor needs a non-empty id and name.", nameof(actor));
+            body["actor"] = new Dictionary<string, object?> { ["id"] = actor.Id, ["name"] = actor.Name };
+        }
+        return body;
+    }
+
+    /// <summary>Project one decision on a finding to its exact camel-case wire shape.</summary>
+    public static object FindingDetermination(GuideFindingDetermination finding)
+    {
+        var item = new Dictionary<string, object?>
+        {
+            ["findingId"] = finding.FindingId,
+            ["decision"] = finding.Decision.ToWire(),
+        };
+        if (finding.Reason is not null) item["reason"] = finding.Reason;
+        if (finding.ProposalOrigin is not null) item["proposalOrigin"] = finding.ProposalOrigin.Value.ToWire();
+        return item;
+    }
+
     /// <summary>Project analyst determinations to their exact camel-case wire shape.</summary>
     public static object GuideDeterminations(GuideDeterminationInput input)
     {
         var findings = new List<object>();
-        foreach (var finding in input.Findings)
-        {
-            var item = new Dictionary<string, object?>
-            {
-                ["findingId"] = finding.FindingId,
-                ["documentDigest"] = finding.DocumentDigest,
-                ["decision"] = finding.Decision.ToWire(),
-                ["reason"] = finding.Reason,
-            };
-            if (finding.ProposalOrigin is not null) item["proposalOrigin"] = finding.ProposalOrigin.Value.ToWire();
-            findings.Add(item);
-        }
+        foreach (var finding in input.Findings) findings.Add(FindingDetermination(finding));
 
         var manual = new List<object>();
         foreach (var selection in input.ManualSelections)

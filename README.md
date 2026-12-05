@@ -131,7 +131,7 @@ An id is 1 to 128 printable ASCII characters (0x21 to 0x7E) with no spaces, and 
 
 Pass a concrete version to pin one, or omit the version to let the server choose: the token's default, or the newest published. With the version omitted, operation paths carry no version segment, so the token's default applies; `latest` asks for the newest published by name. The concrete immutable version the server resolved is on `ResolvedVersion`. The bound groups are `Scheme`, `Guide`, `Access`, `Crosswalk`, and `Document`; they are null on the root discovery client, hence the `!`.
 
-The bound client caches repeated scheme `Process`, `Validate`, `Explain`, `Suggest`, `SuggestForCategories`, `Aggregate`, `AggregateAssertions`, `Scan`, `Render`, `DescribeConcept`, `Diff`, `ApplyPreset` and `ViewAsync` results, plus `Guide.ViewAsync`, `Access.Rules` and `Crosswalk.DescribeAsync`. The scheme reads (`SummaryAsync`, `ConceptsAsync`, `CategoriesAsync`, `FormatsAsync`, `ScopesAsync` and `LabelPresetsAsync`) reach the server once each and are then held with the connection. They are always read at a concrete version: the one you connected with, or with `latest` or no version, the one the Context description names. Callers that race the first read of the description or of one scheme read share one request. Everything else reaches the server on every call: guide scan and evaluation, `CheckCoverage`, `Notices`, `DescribeRequirements`, crosswalk translation, and document audit and assessment.
+The bound client caches repeated scheme `Process`, `Validate`, `Explain`, `Suggest`, `SuggestForCategories`, `Aggregate`, `AggregateAssertions`, `Scan`, `Render`, `DescribeConcept`, `Diff`, `ApplyPreset` and `ViewAsync` results, plus `Guide.ViewAsync`, `Access.Rules` and `Crosswalk.DescribeAsync`. The scheme reads (`SummaryAsync`, `ConceptsAsync`, `CategoriesAsync`, `FormatsAsync`, `ScopesAsync` and `LabelPresetsAsync`) reach the server once each and are then held with the connection. They are always read at a concrete version: the one you connected with, or with `latest` or no version, the one the Context description names. Callers that race the first read of the description or of one scheme read share one request. Everything else reaches the server on every call: guide scan and evaluation, `CheckCoverage`, `Notices`, `DescribeRequirements`, crosswalk translation, and document audit, decision and assessment.
 
 Every field of a request is part of its cache key, so two `ProcessAsync` calls that name different `outputs` or `suggestFor` are two entries. The operation is part of the key too: `ExplainAsync` and `ProcessAsync` never share an entry, and neither do `Access.CheckAsync` and `Access.CheckByMarkingAsync`. Identical concurrent calls share one request. Canceling one caller's `CancellationToken` settles only that caller; the request itself is canceled when its last caller has gone, and a cancellation after the answer arrived evicts nothing. A failed call is not cached, and neither is a 200 that is missing a member the contract requires: the next call retries. Results are read-only, so changing the collections in one caller's result cannot change what another caller, or a later cached read, receives.
 
@@ -139,7 +139,7 @@ Each client holds up to 500 results. A concrete Context version keeps results un
 
 `await ctx.DescribeContextAsync()` returns what the Context is made of: the composed scheme, every scheme it holds with its selector and roles, the guides, the access policy, and the crosswalks, each with the version the Context declares and the concrete version that answered. Record these when you need to say which artifacts a decision was made against. Connecting reads the description and nothing else, and the client holds it, so this call costs no request and `ClearCache()` does not drop it. It is read again only after the composition moves.
 
-Access and document decisions reach the server every time, so each decision has its audit record. Document audit and assessment, access requirements, and crosswalk translation are never cached, and neither are the access checks.
+Access and document decisions reach the server every time, so each decision has its audit record. Document audit, document decisions and assessment, access requirements, and crosswalk translation are never cached, and neither are the access checks.
 
 Cache options are fixed when the client connects. Scope each client to one caller identity, including when an HTTP handler supplies credentials from request context.
 
@@ -156,7 +156,7 @@ Cache options are fixed when the client connects. Scope each client to one calle
 | guide scan / evaluate / view | `Guide.*` |
 | crosswalk translation, and the crosswalks the Context holds | `Crosswalk.TranslateAsync`, `Crosswalk.DescribeAsync` |
 | Context composition and component versions | `DescribeContextAsync` |
-| document audit and access assessment | `Document.*` |
+| document audit, guide decisions and access assessment | `Document.*` |
 
 Results that describe a marking carry everything cheap to compute alongside it. `ValidateResult`, `ProcessResult` and `AggregateResult` each expose a `Notices` list, always present and empty when the marking carries none, so reading the notices for a marking does not take a second round trip. `Scheme.NoticesAsync` remains for the case where you hold assertions without a result.
 
@@ -200,6 +200,31 @@ var result = await ctx.Schemes!.Get(other).ProcessAsync(markingText);
 ```
 
 Every call on the view sends the key as `?scheme=`, including the label presets and `ApplyPresetAsync`, so a marking is read and written in that scheme. Its cached results are kept apart from every other scheme's, and the same key returns the same view. A key the Context does not hold is not replaced with the primary: each call fails with the server's 404, code `scheme_not_found`.
+
+## Guide findings and decisions
+
+`Document.AuditAsync` takes the document's date and the person applying guidance. `documentDate` is `YYYY-MM-DD`, and it is what a guide's duration in years counts from; without it such a duration is not resolved and the audit says so in its limitations. `actor` is the person as your application identified them from its own sign-in, never something typed into the document. A date that is not a real calendar date, or an actor with an empty id or name, throws `ArgumentException` before anything is sent.
+
+When the guides in a Context match a paragraph, each match is a `GuideNomination` in `GuideAssessment.Evaluation.Nominations`, with the rule's name, reference, text and duration, the `Passage` it was found in, and `ProposedRendered`. `GuideAssessment.Guides` lists each guide the audit searched. Show the author the guide's name, the rule's reference and the passage, and let them answer.
+
+`Document.DecideAsync` records one person's answer and returns the audit of the document that answer leads to:
+
+```csharp
+var actor = new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst");
+var decision = new GuideFindingDetermination(nomination.FindingId, GuideFindingDecision.Accepted)
+{
+    Reason = "The paragraph states what the rule describes.",
+};
+
+var recorded = await ctx.Document!.DecideAsync(documentText, decision, actor, documentDate: "2026-12-05");
+
+Console.WriteLine(recorded.Result.Recorded); // true only when the runtime's audit log kept the record
+Console.WriteLine(recorded.Result.Record.Result?.Rendered);
+foreach (var surface in recorded.Result.Record.Result?.Surfaces ?? Array.Empty<RenderedSurface>())
+    Console.WriteLine($"{surface.Label}: {surface.Rendered}");
+```
+
+`Reason` is optional. A decision is sent once. If the connection fails, `DecideAsync` throws `EzClassifyClientException` instead of sending it again, because the server may already have recorded it; ask again only when you want a second record. A decision on a finding the document does not hold is refused with code `INVALID_INPUT` and detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
 
 ## Reading a marking and writing one
 

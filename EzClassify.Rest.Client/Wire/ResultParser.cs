@@ -574,7 +574,9 @@ internal static class ResultParser
             Keywords = JsonRead.StrictOptionalStringList(el, "keywords"),
             Match = OptionalOpaqueList(el, "match"),
             Overrides = JsonRead.TolerantOptionalStringList(el, "overrides"),
+            Duration = ContextResultParser.OptionalGuideDuration(el),
             Rationale = JsonRead.OptionalString(el, "rationale"),
+            Reference = JsonRead.OptionalString(el, "reference"),
             When = OptionalOpaque(el, "when"),
         };
     }

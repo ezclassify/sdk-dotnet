@@ -15,4 +15,5 @@ First release candidate of `EzClassify.Rest.Client`. The package provides the
 The first public release. An Apache-licensed HTTP client for a licensed
 EzClassify REST runtime. `EzClassify.Rest.Client` is the one package: the HTTP client, the wire models
 and the response parsers. It does not contain the proprietary engine or
-enterprise content.
+enterprise content. It records a person's decision on a guide finding with
+`Document.DecideAsync`.

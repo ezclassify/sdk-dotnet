@@ -33,6 +33,9 @@ public class WireCorpusReplayTests
     private const string Version = "1.0.0";
     private const string Clearance = """{"clearance":"OPEN"}""";
     private const string Releasable = "OPEN\nThis document is releasable.";
+    private const string SensitiveParagraph = "OPEN\nThis paragraph is sensitive.";
+
+    private static string RecordedFindingId(string id) => WireCorpus.Vendored.ById[id].RequestBody!["decision"]!["findingId"]!.GetValue<string>();
 
     private static string? RecordedContext(string id) => WireCorpus.Vendored.ById[id].RequestBody?["context"]?.ToJsonString();
 
@@ -180,6 +183,43 @@ public class WireCorpusReplayTests
             Check<ContextDocumentAuditResult>((audit, body) => SameCount(audit.Result.Parts, body["result"]!["parts"]!))),
         ["ctx-document-audit.empty-text"] = Ctx("ez-full", "ctx-document-audit.empty-text",
             async c => await c.Document!.AuditAsync("")),
+        ["ctx-document-audit.guide-finding"] = Ctx("ez-full", "ctx-document-audit.guide-finding",
+            async c => await c.Document!.AuditAsync(SensitiveParagraph, null, documentDate: "2026-12-05"),
+            Check<ContextDocumentAuditResult>((audit, body) =>
+            {
+                var assessment = Assert.IsType<DocumentGuideAssessment>(audit.Result.GuideAssessment);
+                var nomination = Assert.Single(assessment.Evaluation!.Nominations);
+                var recorded = body["result"]!["guideAssessment"]!["evaluation"]!["nominations"]![0]!;
+                Assert.Equal(recorded["findingId"]!.GetValue<string>(), nomination.FindingId);
+                Assert.Equal(recorded["ruleName"]!.GetValue<string>(), nomination.RuleName);
+                Assert.Equal(recorded["proposedRendered"]!.GetValue<string>(), nomination.ProposedRendered);
+                Assert.Equal(recorded["passage"]!["start"]!.GetValue<int>(), nomination.Passage.Start);
+                Assert.Equal(body["result"]!["guideAssessment"]!["guides"]!.AsArray().Count, assessment.Guides.Count);
+                Assert.Equal(body["result"]!["guideAssessment"]!["guides"]![0]!["name"]!.GetValue<string>(), assessment.Guides[0].Name);
+            })),
+        ["ctx-document-decision.accepted"] = Ctx("ez-full", "ctx-document-decision.accepted",
+            async c => await c.Document!.DecideAsync(
+                SensitiveParagraph,
+                new GuideFindingDetermination(RecordedFindingId("ctx-document-decision.accepted"), GuideFindingDecision.Accepted) { Reason = "The paragraph states what the rule describes." },
+                new GuideActor("reviewer-1", "A. Reviewer")),
+            Check<ContextDocumentDecisionResult>((decision, body) =>
+            {
+                var recorded = body["result"]!;
+                Assert.Equal(recorded["recorded"]!.GetValue<bool>(), decision.Result.Recorded);
+                var record = decision.Result.Record;
+                Assert.Equal(recorded["record"]!["recordId"]!.GetValue<string>(), record.RecordId);
+                Assert.Equal(recorded["record"]!["decidedAt"]!.GetValue<string>(), record.DecidedAt);
+                Assert.Equal("reviewer-1", record.Actor.Id);
+                Assert.Equal(GuideFindingDecision.Accepted, record.Decision);
+                Assert.Equal(recorded["record"]!["passageText"]!.GetValue<string>(), record.PassageText);
+                Assert.Equal(recorded["record"]!["result"]!["rendered"]!.GetValue<string>(), record.Result!.Rendered);
+                Assert.Equal(recorded["report"]!["parts"]!.AsArray().Count, decision.Result.Report.Parts.Count);
+            })),
+        ["ctx-document-decision.unknown-finding"] = Ctx("ez-full", "ctx-document-decision.unknown-finding",
+            async c => await c.Document!.DecideAsync(
+                SensitiveParagraph,
+                new GuideFindingDetermination(RecordedFindingId("ctx-document-decision.unknown-finding"), GuideFindingDecision.Accepted),
+                new GuideActor("reviewer-1", "A. Reviewer"))),
 
         // -- scheme resources -------------------------------------------------
         ["ctx-scheme-summary.ok"] = Ctx("ez-presets", "ctx-scheme-summary.ok",

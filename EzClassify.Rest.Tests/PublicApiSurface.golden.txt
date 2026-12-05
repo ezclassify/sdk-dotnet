@@ -362,9 +362,16 @@ class sealed EzClassify.ContextDocumentAuditResult : System.IEquatable<EzClassif
   property public EzClassify.DocumentAuditReport Result { get; }
   property public EzClassify.DocumentResponseProjection ResponseProjection { get; }
 
+class sealed EzClassify.ContextDocumentDecisionResult : System.IEquatable<EzClassify.ContextDocumentDecisionResult>
+  ctor public .ctor(EzClassify.ContextResolution resolution, EzClassify.DocumentDecisionResult result, EzClassify.DocumentResponseProjection responseProjection)
+  property public EzClassify.ContextResolution Resolution { get; }
+  property public EzClassify.DocumentDecisionResult Result { get; }
+  property public EzClassify.DocumentResponseProjection ResponseProjection { get; }
+
 class sealed EzClassify.ContextDocumentOps
-  method public System.Threading.Tasks.Task<EzClassify.ContextDocumentAuditResult> AuditAsync(System.String text, EzClassify.GuideDeterminationInput guideDeterminations, EzClassify.DocumentResponseProfile? responseProfile = null, System.Threading.CancellationToken cancellationToken = default)
+  method public System.Threading.Tasks.Task<EzClassify.ContextDocumentAuditResult> AuditAsync(System.String text, EzClassify.GuideDeterminationInput guideDeterminations, EzClassify.DocumentResponseProfile? responseProfile = null, System.String documentDate = null, EzClassify.GuideActor actor = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextDocumentAuditResult> AuditAsync(System.String text, System.Threading.CancellationToken cancellationToken = default)
+  method public System.Threading.Tasks.Task<EzClassify.ContextDocumentDecisionResult> DecideAsync(System.String text, EzClassify.GuideFindingDetermination decision, EzClassify.GuideActor actor, EzClassify.GuideDeterminationInput guideDeterminations = null, EzClassify.DocumentResponseProfile? responseProfile = null, System.String documentDate = null, System.Threading.CancellationToken cancellationToken = default)
 
 class sealed EzClassify.ContextGuideEvaluationResult : System.IEquatable<EzClassify.ContextGuideEvaluationResult>
   ctor public .ctor(EzClassify.ContextResolution resolution, EzClassify.EvaluationResult result)
@@ -575,8 +582,14 @@ class sealed EzClassify.DocumentAuditReport : System.IEquatable<EzClassify.Docum
   property public System.String DocumentDigest { get; }
   property public System.String Whole { get; }
 
+class sealed EzClassify.DocumentDecisionResult : System.IEquatable<EzClassify.DocumentDecisionResult>
+  ctor public .ctor(System.Boolean recorded, EzClassify.GuideDecisionRecord record, EzClassify.DocumentAuditReport report)
+  property public EzClassify.DocumentAuditReport Report { get; }
+  property public EzClassify.GuideDecisionRecord Record { get; }
+  property public System.Boolean Recorded { get; }
+
 class sealed EzClassify.DocumentGuideAssessment : System.IEquatable<EzClassify.DocumentGuideAssessment>
-  ctor public .ctor(EzClassify.GuideCompilationStatus status, System.Int32 nominationCount, System.Int32 unresolvedCount, System.Int32 acceptedCount, System.Int32 rejectedCount, System.Int32 evidenceSpanCount, System.Collections.Generic.IReadOnlyList<EzClassify.GuideScopeCoverage> unitCoverage, EzClassify.GuideCompiledResult determinedRequiredWhole, EzClassify.GuideCompiledResult projectedRequiredWhole, EzClassify.CoverageReport determinedWholeCoverage, EzClassify.CoverageReport projectedWholeCoverage)
+  ctor public .ctor(EzClassify.GuideCompilationStatus status, System.Collections.Generic.IReadOnlyList<EzClassify.GuideSummary> guides, System.Int32 nominationCount, System.Int32 unresolvedCount, System.Int32 acceptedCount, System.Int32 rejectedCount, System.Int32 evidenceSpanCount, System.Collections.Generic.IReadOnlyList<EzClassify.GuideScopeCoverage> unitCoverage, EzClassify.GuideCompiledResult determinedRequiredWhole, EzClassify.GuideCompiledResult projectedRequiredWhole, EzClassify.CoverageReport determinedWholeCoverage, EzClassify.CoverageReport projectedWholeCoverage)
   property public EzClassify.CoverageReport DeterminedWholeCoverage { get; }
   property public EzClassify.CoverageReport ProjectedWholeCoverage { get; }
   property public EzClassify.GuideCompilationStatus Status { get; }
@@ -584,6 +597,7 @@ class sealed EzClassify.DocumentGuideAssessment : System.IEquatable<EzClassify.D
   property public EzClassify.GuideCompiledResult ProjectedRequiredWhole { get; }
   property public EzClassify.GuideContentEvaluation Evaluation { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideScopeCoverage> UnitCoverage { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideSummary> Guides { get; }
   property public System.Int32 AcceptedCount { get; }
   property public System.Int32 EvidenceSpanCount { get; }
   property public System.Int32 NominationCount { get; }
@@ -594,6 +608,13 @@ class sealed EzClassify.DocumentMarkingRequirements : System.IEquatable<EzClassi
   ctor public .ctor(System.Boolean whole, System.Boolean part)
   property public System.Boolean Part { get; }
   property public System.Boolean Whole { get; }
+
+class sealed EzClassify.DocumentPassage : System.IEquatable<EzClassify.DocumentPassage>
+  ctor public .ctor(System.Int32 start, System.Int32 end, System.String offsetEncoding)
+  property public System.Int32 End { get; }
+  property public System.Int32 Start { get; }
+  property public System.String OffsetEncoding { get; }
+  property public System.String Text { get; set; }
 
 class sealed EzClassify.DocumentResponseCounts : System.IEquatable<EzClassify.DocumentResponseCounts>
   ctor public .ctor(System.Int32 nominations, System.Int32 evidenceSpans, System.Int32 guideUnits)
@@ -786,6 +807,16 @@ class sealed EzClassify.FormatView : System.IEquatable<EzClassify.FormatView>
   property public System.String Surface { get; }
   property public System.String View { get; set; }
 
+class sealed EzClassify.GuideActor : System.IEquatable<EzClassify.GuideActor>
+  ctor public .ctor(System.String id, System.String name)
+  property public System.String Id { get; }
+  property public System.String Name { get; }
+
+class sealed EzClassify.GuideBasis : System.IEquatable<EzClassify.GuideBasis>
+  ctor public .ctor(System.String citation, EzClassify.RuleReference rule)
+  property public EzClassify.RuleReference Rule { get; }
+  property public System.String Citation { get; }
+
 class sealed EzClassify.GuideBreakdownEntry : System.IEquatable<EzClassify.GuideBreakdownEntry>
   ctor public .ctor(EzClassify.RuleReference rule, System.Text.Json.JsonElement outcome, System.Boolean isComputed, System.Boolean wasOverridden)
   property public EzClassify.RuleReference OverriddenBy { get; set; }
@@ -818,17 +849,24 @@ class sealed EzClassify.GuideCompiledDetail : System.IEquatable<EzClassify.Guide
   property public EzClassify.ValidateResult Process { get; }
 
 class sealed EzClassify.GuideCompiledResult : System.IEquatable<EzClassify.GuideCompiledResult>
-  ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> assertions, System.String rendered, System.Boolean valid, System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> errors, System.Collections.Generic.IReadOnlyList<EzClassify.Warning> warnings, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> directRules, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> computedRules, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> overriddenRules, System.Collections.Generic.IReadOnlyList<System.String> supportIds)
+  ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> assertions, System.String rendered, System.Boolean valid, System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> errors, System.Collections.Generic.IReadOnlyList<EzClassify.Warning> warnings, System.Collections.Generic.IReadOnlyList<EzClassify.RenderedSurface> surfaces, System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> basis, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> directRules, System.Collections.Generic.IReadOnlyList<EzClassify.GuideComputedRule> computedRules, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> overriddenRules, System.Collections.Generic.IReadOnlyList<System.String> supportIds)
   property public EzClassify.GuideCompiledDetail Detail { get; set; }
   property public System.Boolean Valid { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Assertions { get; }
-  property public System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> ComputedRules { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> Basis { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideComputedRule> ComputedRules { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.RenderedSurface> Surfaces { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> DirectRules { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> OverriddenRules { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> Errors { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Warning> Warnings { get; }
   property public System.Collections.Generic.IReadOnlyList<System.String> SupportIds { get; }
   property public System.String Rendered { get; }
+
+class sealed EzClassify.GuideComputedRule : System.IEquatable<EzClassify.GuideComputedRule>
+  ctor public .ctor(EzClassify.RuleReference rule, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> activatedBy)
+  property public EzClassify.RuleReference Rule { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> ActivatedBy { get; }
 
 class sealed EzClassify.GuideContentEvaluation : System.IEquatable<EzClassify.GuideContentEvaluation>
   ctor public .ctor(System.String documentDigest, System.Collections.Generic.IReadOnlyList<EzClassify.GuideNomination> nominations, System.Collections.Generic.IReadOnlyList<EzClassify.GuideFindingDetermination> determinations, System.Collections.Generic.IReadOnlyList<EzClassify.ManualGuideSelection> manualSelections, System.Collections.Generic.IReadOnlyList<System.String> unresolvedFindingIds, System.Collections.Generic.IReadOnlyList<System.String> acceptedFindingIds, System.Collections.Generic.IReadOnlyList<System.String> rejectedFindingIds, System.Collections.Generic.IReadOnlyList<EzClassify.AssertionSupport> supportCatalog, System.Collections.Generic.IReadOnlyList<EzClassify.GuideUnitEvaluation> units, System.Collections.Generic.IReadOnlyList<EzClassify.AssessmentLimitation> limitations)
@@ -843,10 +881,43 @@ class sealed EzClassify.GuideContentEvaluation : System.IEquatable<EzClassify.Gu
   property public System.Collections.Generic.IReadOnlyList<System.String> UnresolvedFindingIds { get; }
   property public System.String DocumentDigest { get; }
 
+class sealed EzClassify.GuideDecisionRecord : System.IEquatable<EzClassify.GuideDecisionRecord>
+  ctor public .ctor(System.String recordId, System.String decidedAt, EzClassify.GuideActor actor, System.String findingId, EzClassify.GuideFindingDecision decision, EzClassify.GuideSummary guide, EzClassify.RuleReference rule, System.String ruleName, System.String passageText, System.Boolean passageTruncated, System.Collections.Generic.IReadOnlyList<EzClassify.ContentEvidenceSpan> evidence, System.String documentDigest, EzClassify.GuideDecisionResult result)
+  property public EzClassify.DecisionProposalOrigin? ProposalOrigin { get; set; }
+  property public EzClassify.GuideActor Actor { get; }
+  property public EzClassify.GuideDecisionResult Result { get; }
+  property public EzClassify.GuideFindingDecision Decision { get; }
+  property public EzClassify.GuideSummary Guide { get; }
+  property public EzClassify.RuleReference Rule { get; }
+  property public System.Boolean PassageTruncated { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.ContentEvidenceSpan> Evidence { get; }
+  property public System.String DecidedAt { get; }
+  property public System.String DocumentDate { get; set; }
+  property public System.String DocumentDigest { get; }
+  property public System.String FindingId { get; }
+  property public System.String PassageText { get; }
+  property public System.String Reason { get; set; }
+  property public System.String RecordId { get; }
+  property public System.String Reference { get; set; }
+  property public System.String RuleName { get; }
+
+class sealed EzClassify.GuideDecisionResult : System.IEquatable<EzClassify.GuideDecisionResult>
+  ctor public .ctor(System.String rendered, System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> assertions, System.Collections.Generic.IReadOnlyList<EzClassify.RenderedSurface> surfaces, System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> basis)
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> Assertions { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> Basis { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.RenderedSurface> Surfaces { get; }
+  property public System.String Rendered { get; }
+
 class sealed EzClassify.GuideDeterminationInput : System.IEquatable<EzClassify.GuideDeterminationInput>
   ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.GuideFindingDetermination> findings, System.Collections.Generic.IReadOnlyList<EzClassify.ManualGuideSelectionInput> manualSelections)
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideFindingDetermination> Findings { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ManualGuideSelectionInput> ManualSelections { get; }
+
+class sealed EzClassify.GuideDuration : System.IEquatable<EzClassify.GuideDuration>
+  ctor public .ctor()
+  property public System.Int32? Years { get; set; }
+  property public System.String Event { get; set; }
+  property public System.String Until { get; set; }
 
 struct EzClassify.GuideFactKind : System.IEquatable<EzClassify.GuideFactKind>
   ctor public .ctor(System.String value)
@@ -885,25 +956,30 @@ struct EzClassify.GuideFindingDecision : System.IEquatable<EzClassify.GuideFindi
   property public static EzClassify.GuideFindingDecision Rejected { get; }
 
 class sealed EzClassify.GuideFindingDetermination : System.IEquatable<EzClassify.GuideFindingDetermination>
-  ctor public .ctor(System.String findingId, System.String documentDigest, EzClassify.GuideFindingDecision decision, System.String reason)
+  ctor public .ctor(System.String findingId, EzClassify.GuideFindingDecision decision)
   property public EzClassify.DecisionProposalOrigin? ProposalOrigin { get; set; }
   property public EzClassify.GuideFindingDecision Decision { get; }
-  property public System.String DocumentDigest { get; }
   property public System.String FindingId { get; }
-  property public System.String Reason { get; }
+  property public System.String Reason { get; set; }
 
 class sealed EzClassify.GuideNomination : System.IEquatable<EzClassify.GuideNomination>
-  ctor public .ctor(System.String findingId, System.String documentDigest, EzClassify.RuleReference rule, System.Collections.Generic.IReadOnlyList<EzClassify.ContentEvidenceSpan> evidence, System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> proposedAssertions, System.String origin)
+  ctor public .ctor(System.String findingId, System.String origin, EzClassify.RuleReference rule, System.String ruleName, EzClassify.DocumentPassage passage, System.Collections.Generic.IReadOnlyList<EzClassify.ContentEvidenceSpan> evidence, System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> proposedAssertions, System.String proposedRendered)
+  property public EzClassify.DocumentPassage Passage { get; }
+  property public EzClassify.GuideDuration Duration { get; set; }
   property public EzClassify.RuleReference Rule { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> ProposedAssertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ContentEvidenceSpan> Evidence { get; }
-  property public System.String DocumentDigest { get; }
+  property public System.String Description { get; set; }
   property public System.String FindingId { get; }
   property public System.String Origin { get; }
+  property public System.String ProposedRendered { get; }
   property public System.String Rationale { get; set; }
+  property public System.String Reference { get; set; }
+  property public System.String RuleName { get; }
 
 class sealed EzClassify.GuideRule : System.IEquatable<EzClassify.GuideRule>
   ctor public .ctor(System.String id, System.String name, System.Text.Json.JsonElement outcome)
+  property public EzClassify.GuideDuration Duration { get; set; }
   property public System.Collections.Generic.IReadOnlyList<System.String> Keywords { get; set; }
   property public System.Collections.Generic.IReadOnlyList<System.String> Overrides { get; set; }
   property public System.Collections.Generic.IReadOnlyList<System.Text.Json.JsonElement> Match { get; set; }
@@ -912,6 +988,7 @@ class sealed EzClassify.GuideRule : System.IEquatable<EzClassify.GuideRule>
   property public System.String Id { get; }
   property public System.String Name { get; }
   property public System.String Rationale { get; set; }
+  property public System.String Reference { get; set; }
   property public System.Text.Json.JsonElement Outcome { get; }
   property public System.Text.Json.JsonElement? When { get; set; }
 
@@ -922,6 +999,7 @@ class sealed EzClassify.GuideRuleSelection : System.IEquatable<EzClassify.GuideR
 
 class sealed EzClassify.GuideRuleView : System.IEquatable<EzClassify.GuideRuleView>
   ctor public .ctor(System.String id, System.String name, System.String outcomeText, System.Boolean isComputed, System.Collections.Generic.IReadOnlyList<System.String> keywords, System.Collections.Generic.IReadOnlyList<System.String> matcherLabels, System.Collections.Generic.IReadOnlyList<System.String> dependsOn, System.Collections.Generic.IReadOnlyList<System.String> dependsOnNames, System.Collections.Generic.IReadOnlyList<System.String> overrides, System.Collections.Generic.IReadOnlyList<System.String> overrideNames)
+  property public EzClassify.GuideDuration Duration { get; set; }
   property public System.Boolean IsComputed { get; }
   property public System.Collections.Generic.IReadOnlyList<System.String> DependsOn { get; }
   property public System.Collections.Generic.IReadOnlyList<System.String> DependsOnNames { get; }
@@ -934,6 +1012,7 @@ class sealed EzClassify.GuideRuleView : System.IEquatable<EzClassify.GuideRuleVi
   property public System.String Name { get; }
   property public System.String OutcomeText { get; }
   property public System.String Rationale { get; set; }
+  property public System.String Reference { get; set; }
   property public System.String WhenText { get; set; }
 
 class sealed EzClassify.GuideScanResult : System.IEquatable<EzClassify.GuideScanResult>
@@ -954,6 +1033,15 @@ class sealed EzClassify.GuideScopeCoverage : System.IEquatable<EzClassify.GuideS
   property public EzClassify.CoverageReport DeterminedCoverage { get; }
   property public EzClassify.CoverageReport ProjectedCoverage { get; }
   property public System.String ScopeId { get; }
+
+class sealed EzClassify.GuideSummary : System.IEquatable<EzClassify.GuideSummary>
+  ctor public .ctor(EzClassify.ArtifactReference guide, System.String name)
+  property public EzClassify.ArtifactReference Guide { get; }
+  property public System.Collections.Generic.IReadOnlyDictionary<System.String, EzClassify.Term> Vocabulary { get; set; }
+  property public System.String Contact { get; set; }
+  property public System.String Issued { get; set; }
+  property public System.String Issuer { get; set; }
+  property public System.String Name { get; }
 
 class sealed EzClassify.GuideUnitEvaluation : System.IEquatable<EzClassify.GuideUnitEvaluation>
   ctor public .ctor(System.String scopeId, System.Int32 start, System.Int32 end, System.String offsetEncoding, System.Collections.Generic.IReadOnlyList<System.String> findingIds, EzClassify.GuideCompiledResult determined, EzClassify.GuideCompiledResult projected)
@@ -1183,6 +1271,14 @@ class sealed EzClassify.RenderResult : System.IEquatable<EzClassify.RenderResult
   ctor public .ctor(System.String rendered, EzClassify.RenderAssessment assessment)
   property public EzClassify.RenderAssessment Assessment { get; }
   property public System.String Rendered { get; }
+
+class sealed EzClassify.RenderedSurface : System.IEquatable<EzClassify.RenderedSurface>
+  ctor public .ctor(System.String surface, System.String label, System.String rendered, System.Boolean valid, System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> errors)
+  property public System.Boolean Valid { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> Errors { get; }
+  property public System.String Label { get; }
+  property public System.String Rendered { get; }
+  property public System.String Surface { get; }
 
 class sealed EzClassify.RestClientCredentials
   ctor public .ctor(System.String accessToken, System.String contextToken)

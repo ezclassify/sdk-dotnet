@@ -1,4 +1,4 @@
-// Code generated from json-schemas@11d51e951ffd0c162163ad43538423e459ba26b0f69c48ae1a65b33ec5dfc79a by gen.mjs@75f2fcb0c19a039775bfff57328b8295df0840efe327ff36e7f5a6965b31b13c. DO NOT EDIT.
+// Code generated from json-schemas@23c71f1e213a75239894edb59bf0aa0e4eb8013a99f70931773f289db54c17d4 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -702,6 +702,9 @@ public sealed record GuideRule
     /// <summary>Description of the data element this rule covers.</summary>
     public string? Description { get; set; }
 
+    /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
+    public GuideDuration? Duration { get; set; }
+
     /// <summary>Searchable terms for literal keyword filtering (absent on computed rules).</summary>
     public IReadOnlyList<string>? Keywords { get; set; }
 
@@ -713,6 +716,9 @@ public sealed record GuideRule
 
     /// <summary>Explanation of why this outcome applies.</summary>
     public string? Rationale { get; set; }
+
+    /// <summary>The rule's own reference in its guide, such as an item number. Shown with the guide's name when the rule may apply.</summary>
+    public string? Reference { get; set; }
 
     /// <summary>When present, the rule is computed: it activates when this block holds over the rules the user selected, and it is not offered as a checkbox.</summary>
     public JsonElement? When { get; set; }

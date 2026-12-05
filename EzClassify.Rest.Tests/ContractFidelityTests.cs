@@ -69,6 +69,7 @@ public class ContractFidelityTests
     private static readonly Dictionary<(string Record, string Wire), string> Requiredness = new()
     {
         [("ContextDocumentAuditResult", "responseProjection")] = DocumentProjection,
+        [("ContextDocumentDecisionResult", "responseProjection")] = DocumentProjection,
         [("Term", "singular")] = TolerantWord,
         [("Term", "plural")] = TolerantWord,
     };

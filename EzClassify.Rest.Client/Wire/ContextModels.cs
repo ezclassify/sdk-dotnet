@@ -812,6 +812,12 @@ public sealed record GuideRuleView
 
     /// <summary>Optional rationale text from the rule definition.</summary>
     public string? Rationale { get; set; }
+
+    /// <summary>The rule's own reference in its guide, such as an item number. Shown with the guide's name when the rule may apply.</summary>
+    public string? Reference { get; set; }
+
+    /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
+    public GuideDuration? Duration { get; set; }
 }
 
 /// <summary>

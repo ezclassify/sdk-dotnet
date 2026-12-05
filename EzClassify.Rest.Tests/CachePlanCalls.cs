@@ -66,7 +66,12 @@ internal static class CachePlanCalls
             cancellationToken: ct)),
 
         // -- never cached --------------------------------------------------------
-        ["context.audit|ctx-document-audit.ok"] = async (c, ct, _, _) => Of(await c.Document!.AuditAsync(Releasable, null, DocumentResponseProfile.Summary, ct)),
+        ["context.audit|ctx-document-audit.ok"] = async (c, ct, _, _) => Of(await c.Document!.AuditAsync(Releasable, null, DocumentResponseProfile.Summary, cancellationToken: ct)),
+        ["context.decide|ctx-document-decision.accepted"] = async (c, ct, _, _) => Of(await c.Document!.DecideAsync(
+            "OPEN\nThis paragraph is sensitive.",
+            new GuideFindingDetermination("sha256:adca28b101a18bb38d132b34f0e2b20339514a018351ee11cc2d91e350dff1b6", GuideFindingDecision.Accepted) { Reason = "The paragraph states what the rule describes." },
+            new GuideActor("reviewer-1", "A. Reviewer"),
+            cancellationToken: ct)),
         ["context.accessRequirements|ctx-access-describe-requirements.ok"] = async (c, ct, _, _) => Of(await c.Access!.DescribeRequirementsAsync("OPEN", ct)),
         ["context.describeCrosswalks|ctx-crosswalk-describe.ok"] = async (c, ct, _, _) => Of(await c.Crosswalk!.DescribeAsync(ct)),
         ["context.translate|ctx-crosswalk-translate.translated"] = async (c, ct, _, _) => Of(await c.Crosswalk!.TranslateAsync("ez-test-to-ez-gated", "OPEN", ct)),

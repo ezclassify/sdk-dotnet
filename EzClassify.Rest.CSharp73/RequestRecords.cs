@@ -35,8 +35,9 @@ namespace EzClassify.CSharp73
             {
                 new ContentEvidenceSpan(0, 4, "utf-8-bytes", rule) { Matched = "text" },
             };
-            var finding = new GuideFindingDetermination("finding-1", "sha256:document", GuideFindingDecision.Accepted, "Matches policy.")
+            var finding = new GuideFindingDetermination("finding-1", GuideFindingDecision.Accepted)
             {
+                Reason = "Matches policy.",
                 ProposalOrigin = DecisionProposalOrigin.AnalystAuthored,
             };
             var manual = new ManualGuideSelectionInput("sha256:document", rule, evidence, "Applies to the whole document.")
@@ -44,6 +45,12 @@ namespace EzClassify.CSharp73
                 ProposalOrigin = DecisionProposalOrigin.AnalystAuthored,
             };
             return new GuideDeterminationInput(new[] { finding }, new[] { manual });
+        }
+
+        /// <summary>The person applying guidance, as the host identified them.</summary>
+        public static GuideActor Actor()
+        {
+            return new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst");
         }
 
         /// <summary>Caller authorization without an application id.</summary>

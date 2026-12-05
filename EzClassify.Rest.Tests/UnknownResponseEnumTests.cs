@@ -139,7 +139,7 @@ public class UnknownResponseEnumTests
         using (client)
         {
             var determinations = new GuideDeterminationInput(
-                findings: new[] { new GuideFindingDetermination(findingId: "f1", documentDigest: "sha256:doc", decision: new GuideFindingDecision("deferred"), reason: "r") { ProposalOrigin = new DecisionProposalOrigin("imported-by-agent") } },
+                findings: new[] { new GuideFindingDetermination(findingId: "f1", decision: new GuideFindingDecision("deferred")) { Reason = "r", ProposalOrigin = new DecisionProposalOrigin("imported-by-agent") } },
                 manualSelections: Array.Empty<ManualGuideSelectionInput>());
 
             try
