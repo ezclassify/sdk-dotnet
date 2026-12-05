@@ -33,9 +33,10 @@ public class WireCorpusReplayTests
     private const string Version = "1.0.0";
     private const string Clearance = """{"clearance":"OPEN"}""";
     private const string Releasable = "OPEN\nThis document is releasable.";
+    private const string RecordText = "LOW\nThe launch date is in the handbook.";
     private const string SensitiveParagraph = "OPEN\nThis paragraph is sensitive.";
 
-    private static string RecordedFindingId(string id) => WireCorpus.Vendored.ById[id].RequestBody!["decision"]!["findingId"]!.GetValue<string>();
+    private static string RecordedFindingId(string id) => WireCorpus.Vendored.ById[id].RequestBody!["determination"]!["findingId"]!.GetValue<string>();
 
     private static string? RecordedContext(string id) => WireCorpus.Vendored.ById[id].RequestBody?["context"]?.ToJsonString();
 
@@ -197,22 +198,47 @@ public class WireCorpusReplayTests
                 Assert.Equal(body["result"]!["guideAssessment"]!["guides"]!.AsArray().Count, assessment.Guides.Count);
                 Assert.Equal(body["result"]!["guideAssessment"]!["guides"]![0]!["name"]!.GetValue<string>(), assessment.Guides[0].Name);
             })),
-        ["ctx-document-decision.accepted"] = Ctx("ez-full", "ctx-document-decision.accepted",
+        ["ctx-document-audit.guide-finding-provenance"] = Ctx("ez-record", "ctx-document-audit.guide-finding-provenance",
+            async c => await c.Document!.AuditAsync(RecordText, null, documentDate: "2026-12-05"),
+            Check<ContextDocumentAuditResult>((audit, body) =>
+            {
+                var recorded = body["result"]!["guideAssessment"]!["determinedRequiredWhole"] ?? body["result"]!["guideAssessment"]!["projectedRequiredWhole"];
+                var compiled = audit.Result.GuideAssessment!.DeterminedRequiredWhole ?? audit.Result.GuideAssessment.ProjectedRequiredWhole;
+                Assert.NotNull(compiled);
+                var surface = Assert.Single(compiled!.Surfaces);
+                Assert.Equal(recorded!["surfaces"]![0]!["scopeId"]!.GetValue<string>(), surface.ScopeId);
+                Assert.Equal(recorded["surfaces"]![0]!["rendered"]!.GetValue<string>(), surface.Rendered);
+                Assert.Equal(recorded["basis"]![0]!["citation"]!.GetValue<string>(), Assert.Single(compiled.Basis).Citation);
+            })),
+        ["ctx-describe.record"] = Described("ez-record", "ctx-describe.record",
+            async c => await c.DescribeContextAsync(),
+            Check<ContextDescription>((description, body) =>
+            {
+                Assert.Equal(body["id"]!.GetValue<string>(), description.Id);
+                Assert.Equal(body["guides"]![0]!["id"]!.GetValue<string>(), Assert.Single(description.Guides).Id);
+            })),
+        ["ctx-document-decision.accepted"] = Ctx("ez-record", "ctx-document-decision.accepted",
             async c => await c.Document!.DecideAsync(
-                SensitiveParagraph,
-                new GuideFindingDetermination(RecordedFindingId("ctx-document-decision.accepted"), GuideFindingDecision.Accepted) { Reason = "The paragraph states what the rule describes." },
-                new GuideActor("reviewer-1", "A. Reviewer")),
+                RecordText,
+                new GuideFindingDetermination(RecordedFindingId("ctx-document-decision.accepted"), GuideFindingDecision.Accepted) { Reason = "The handbook item covers this passage." },
+                new GuideActor("reviewer-1", "A. Reviewer"),
+                documentDate: "2026-12-05"),
             Check<ContextDocumentDecisionResult>((decision, body) =>
             {
                 var recorded = body["result"]!;
                 Assert.Equal(recorded["recorded"]!.GetValue<bool>(), decision.Result.Recorded);
                 var record = decision.Result.Record;
-                Assert.Equal(recorded["record"]!["recordId"]!.GetValue<string>(), record.RecordId);
+                Assert.Equal(recorded["record"]!["decisionDigest"]!.GetValue<string>(), record.DecisionDigest);
                 Assert.Equal(recorded["record"]!["decidedAt"]!.GetValue<string>(), record.DecidedAt);
                 Assert.Equal("reviewer-1", record.Actor.Id);
                 Assert.Equal(GuideFindingDecision.Accepted, record.Decision);
+                Assert.Equal(recorded["record"]!["guide"]!["name"]!.GetValue<string>(), record.Guide.Name);
                 Assert.Equal(recorded["record"]!["passageText"]!.GetValue<string>(), record.PassageText);
                 Assert.Equal(recorded["record"]!["result"]!["rendered"]!.GetValue<string>(), record.Result!.Rendered);
+                var surface = Assert.Single(record.Result.Surfaces);
+                Assert.Equal(recorded["record"]!["result"]!["surfaces"]![0]!["scopeId"]!.GetValue<string>(), surface.ScopeId);
+                Assert.Equal(recorded["record"]!["result"]!["surfaces"]![0]!["rendered"]!.GetValue<string>(), surface.Rendered);
+                Assert.Equal(recorded["record"]!["result"]!["basis"]![0]!["citation"]!.GetValue<string>(), Assert.Single(record.Result.Basis).Citation);
                 Assert.Equal(recorded["report"]!["parts"]!.AsArray().Count, decision.Result.Report.Parts.Count);
             })),
         ["ctx-document-decision.unknown-finding"] = Ctx("ez-full", "ctx-document-decision.unknown-finding",

@@ -254,7 +254,7 @@ public class DocumentSemanticConformanceTests
         var operationKeys = operation switch
         {
             "auditDocument" or "cliDocument" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor" },
-            "documentDecision" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor", "decision" },
+            "documentDecision" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor", "determination" },
             "documentAccessRequirements" => new[] { "marking", "assertions" },
             _ => Array.Empty<string>(),
         };
@@ -359,6 +359,12 @@ public class DocumentSemanticConformanceTests
         // through it proves the public DTOs serialize their raw tokens.
         if (value.GetType().GetCustomAttribute<JsonConverterAttribute>() is not null)
             return JsonSerializer.SerializeToNode(value, value.GetType());
+        if (value is IDictionary<string, Term> terms)
+        {
+            var map = new JsonObject();
+            foreach (var (key, term) in terms) map[key] = ToWireNode(term);
+            return map;
+        }
         if (value is IEnumerable enumerable)
         {
             var array = new JsonArray();
@@ -381,7 +387,7 @@ public class DocumentSemanticConformanceTests
 
     private static GuideFindingDetermination DecodeDecision(JsonObject recipe)
     {
-        var decision = recipe["decision"]!.AsObject();
+        var decision = recipe["determination"]!.AsObject();
         return new GuideFindingDetermination(
             findingId: decision["findingId"]!.GetValue<string>(),
             decision: GuideFindingDecision.Parse(decision["decision"]!.GetValue<string>()))

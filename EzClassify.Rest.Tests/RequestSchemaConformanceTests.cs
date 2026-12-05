@@ -547,6 +547,14 @@ internal sealed class OpenApiRequestSchemas
                         && !System.Text.RegularExpressions.Regex.IsMatch(matched, argument!.GetValue<string>()))
                         errors.Add($"{at}: {Show(value)} does not match {argument.ToJsonString()}");
                     break;
+                case "minProperties":
+                    if (value is JsonObject few && few.Count < argument!.GetValue<long>())
+                        errors.Add($"{at}: has fewer than {argument.ToJsonString()} properties");
+                    break;
+                case "maxProperties":
+                    if (value is JsonObject many && many.Count > argument!.GetValue<long>())
+                        errors.Add($"{at}: has more than {argument.ToJsonString()} properties");
+                    break;
                 case "minLength":
                     if (value is JsonValue shortText && shortText.TryGetValue<string>(out var counted)
                         && counted.Length < argument!.GetValue<long>())

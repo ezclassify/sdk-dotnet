@@ -798,7 +798,7 @@ public sealed record GuideDuration
     public string? Event { get; set; }
 }
 
-/// <summary>The paragraph a finding was found in.</summary>
+/// <summary>The passage a finding was found in: one or more whole paragraphs holding the evidence.</summary>
 public sealed record DocumentPassage
 {
     /// <summary>Creates the record from the members it requires.</summary>
@@ -821,7 +821,7 @@ public sealed record DocumentPassage
     /// <summary>Frozen byte-offset encoding.</summary>
     public string OffsetEncoding { get; }
 
-    /// <summary>The passage's text, present only in the full response profile.</summary>
+    /// <summary>The passage's text, present in the standard and full response profiles.</summary>
     public string? Text { get; set; }
 }
 
@@ -1079,22 +1079,22 @@ public sealed record AssertionSupport
 public sealed record RenderedSurface
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="surface">The surface's scope id.</param>
+    /// <param name="scopeId">The scope id of the surface.</param>
     /// <param name="label">The surface's display label.</param>
     /// <param name="rendered">The surface rendered in its default view.</param>
     /// <param name="valid">Whether the surface stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">What the scheme's rules find wrong with the surface.</param>
-    public RenderedSurface(string surface, string label, string rendered, bool valid, IReadOnlyList<ValidationError> errors)
+    public RenderedSurface(string scopeId, string label, string rendered, bool valid, IReadOnlyList<ValidationError> errors)
     {
-        Surface = surface ?? throw new ArgumentNullException(nameof(surface));
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Label = label ?? throw new ArgumentNullException(nameof(label));
         Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
         Valid = valid;
         Errors = errors ?? throw new ArgumentNullException(nameof(errors));
     }
 
-    /// <summary>The surface's scope id.</summary>
-    public string Surface { get; }
+    /// <summary>The scope id of the surface.</summary>
+    public string ScopeId { get; }
 
     /// <summary>The surface's display label.</summary>
     public string Label { get; }
@@ -1151,19 +1151,32 @@ public sealed record GuideComputedRule
 public sealed record GuideSummary
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="guide">The guide.</param>
+    /// <param name="kind">Artifact family.</param>
+    /// <param name="id">Artifact identifier.</param>
+    /// <param name="version">Resolved immutable artifact version.</param>
     /// <param name="name">The guide's name.</param>
-    public GuideSummary(ArtifactReference guide, string name)
+    public GuideSummary(ArtifactKind kind, string id, string version, string name)
     {
-        Guide = guide ?? throw new ArgumentNullException(nameof(guide));
+        Kind = kind;
+        Id = id ?? throw new ArgumentNullException(nameof(id));
+        Version = version ?? throw new ArgumentNullException(nameof(version));
         Name = name ?? throw new ArgumentNullException(nameof(name));
     }
 
-    /// <summary>The guide.</summary>
-    public ArtifactReference Guide { get; }
+    /// <summary>Artifact family.</summary>
+    public ArtifactKind Kind { get; }
+
+    /// <summary>Artifact identifier.</summary>
+    public string Id { get; }
+
+    /// <summary>Resolved immutable artifact version.</summary>
+    public string Version { get; }
 
     /// <summary>The guide's name.</summary>
     public string Name { get; }
+
+    /// <summary>Content digest when the resolver can supply one.</summary>
+    public string? Digest { get; set; }
 
     /// <summary>Who issued the guide and owns the decisions in it.</summary>
     public string? Issuer { get; set; }
@@ -1491,7 +1504,7 @@ public sealed record ContextDocumentAuditResult
 public sealed record GuideDecisionRecord
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="recordId">Content identifier of the decision and what it was decided about. It leaves out <c>decidedAt</c>, <c>actor</c> and <c>result</c>, so confirming the same decision again, by anyone, yields the same identifier.</param>
+    /// <param name="decisionDigest">Digest of the decision and what it was decided about. It does not cover the time, the person, the person's reason or the result, so the same decision confirmed again, or by another person, has the same digest. A record is told apart by who decided and when.</param>
     /// <param name="decidedAt">When the runtime answered, as an ISO 8601 timestamp.</param>
     /// <param name="actor">The person who decided, as the host identified them. The runtime does not verify it.</param>
     /// <param name="findingId">The finding decided on.</param>
@@ -1504,9 +1517,9 @@ public sealed record GuideDecisionRecord
     /// <param name="evidence">The evidence the rule matched, with the matched text.</param>
     /// <param name="documentDigest">SHA-256 digest of the exact accepted UTF-8 document bytes.</param>
     /// <param name="result">The whole marking the decision led to. Null when nothing was decided into one.</param>
-    public GuideDecisionRecord(string recordId, string decidedAt, GuideActor actor, string findingId, GuideFindingDecision decision, GuideSummary guide, RuleReference rule, string ruleName, string passageText, bool passageTruncated, IReadOnlyList<ContentEvidenceSpan> evidence, string documentDigest, GuideDecisionResult? result)
+    public GuideDecisionRecord(string decisionDigest, string decidedAt, GuideActor actor, string findingId, GuideFindingDecision decision, GuideSummary guide, RuleReference rule, string ruleName, string passageText, bool passageTruncated, IReadOnlyList<ContentEvidenceSpan> evidence, string documentDigest, GuideDecisionResult? result)
     {
-        RecordId = recordId ?? throw new ArgumentNullException(nameof(recordId));
+        DecisionDigest = decisionDigest ?? throw new ArgumentNullException(nameof(decisionDigest));
         DecidedAt = decidedAt ?? throw new ArgumentNullException(nameof(decidedAt));
         Actor = actor ?? throw new ArgumentNullException(nameof(actor));
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
@@ -1521,8 +1534,8 @@ public sealed record GuideDecisionRecord
         Result = result;
     }
 
-    /// <summary>Content identifier of the decision and what it was decided about.</summary>
-    public string RecordId { get; }
+    /// <summary>Digest of the decision and what it was decided about. It is not unique per record: the same decision confirmed again has the same digest.</summary>
+    public string DecisionDigest { get; }
 
     /// <summary>When the runtime answered, as an ISO 8601 timestamp.</summary>
     public string DecidedAt { get; }

@@ -1072,7 +1072,6 @@ public sealed class ContextDocumentOps
     /// <param name="actor">The person applying guidance, as your application identified them. Without it no marking names a person.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the audit report.</returns>
-    /// <exception cref="ArgumentException"><paramref name="documentDate"/> is not a real calendar date in <c>YYYY-MM-DD</c> form, or <paramref name="actor"/> has an empty id or name.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextDocumentAuditResult> AuditAsync(
         string text,
@@ -1095,28 +1094,27 @@ public sealed class ContextDocumentOps
     /// server may already have recorded it.
     /// </summary>
     /// <param name="text">The document text the decision was made on.</param>
-    /// <param name="decision">The decision, naming a finding the document holds.</param>
+    /// <param name="determination">The decision on a finding, naming a finding the document holds. It replaces any determination on the same finding.</param>
     /// <param name="actor">The person deciding, as your application identified them. The runtime does not verify it.</param>
     /// <param name="guideDeterminations">Other analyst determinations for the same document, or null.</param>
     /// <param name="responseProfile">Optional projection controlling how much of the audit the server returns. The decision record is always returned in full.</param>
     /// <param name="documentDate">The document's date, <c>YYYY-MM-DD</c>, which a guide's duration in years counts from.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the record, whether the runtime kept it, and the audit.</returns>
-    /// <exception cref="ArgumentException"><paramref name="documentDate"/> is not a real calendar date in <c>YYYY-MM-DD</c> form, or <paramref name="actor"/> has an empty id or name.</exception>
-    /// <exception cref="EzClassifyClientException">The server rejected the request (a finding the document does not hold is refused with code <c>INVALID_INPUT</c> and detail <c>unknown-finding</c>), could not be reached, or did not answer within the request timeout.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request (code <c>INVALID_INPUT</c> with detail <c>unknown-finding</c> for a finding the document does not hold, <c>invalid-document-date</c>, <c>invalid-actor</c> or <c>invalid-reason</c>), could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextDocumentDecisionResult> DecideAsync(
         string text,
-        GuideFindingDetermination decision,
+        GuideFindingDetermination determination,
         GuideActor actor,
         GuideDeterminationInput? guideDeterminations = null,
         DocumentResponseProfile? responseProfile = null,
         string? documentDate = null,
         CancellationToken cancellationToken = default)
     {
-        if (decision is null) throw new ArgumentNullException(nameof(decision));
+        if (determination is null) throw new ArgumentNullException(nameof(determination));
         if (actor is null) throw new ArgumentNullException(nameof(actor));
         var body = CtxPayload.DocumentBody(text, guideDeterminations, responseProfile, documentDate, actor);
-        body["decision"] = CtxPayload.FindingDetermination(decision);
+        body["determination"] = CtxPayload.FindingDetermination(determination);
         var json = await _client.PostCtxAsync("document/decision", body, cancellationToken).ConfigureAwait(false);
         return ContextResultParser.ParseContextDocumentDecisionResult(json);
     }
@@ -1267,9 +1265,8 @@ internal static class CtxPayload
 
     /// <summary>
     /// The body the document operations share: the text, and the determinations,
-    /// projection, document date and actor the caller supplied. A date that is
-    /// not a real calendar date and an actor with nothing in it are refused
-    /// here, before anything is sent.
+    /// projection, document date and actor the caller supplied. The runtime
+    /// judges the date and the actor.
     /// </summary>
     public static Dictionary<string, object?> DocumentBody(
         string text,
@@ -1282,18 +1279,9 @@ internal static class CtxPayload
         var body = new Dictionary<string, object?> { ["text"] = text };
         if (guideDeterminations is not null) body["guideDeterminations"] = GuideDeterminations(guideDeterminations);
         if (responseProfile is not null) body["responseProfile"] = responseProfile.Value.ToWire();
-        if (documentDate is not null)
-        {
-            if (!System.DateTime.TryParseExact(documentDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
-                throw new ArgumentException("A document date must be a real calendar date written YYYY-MM-DD.", nameof(documentDate));
-            body["documentDate"] = documentDate;
-        }
+        if (documentDate is not null) body["documentDate"] = documentDate;
         if (actor is not null)
-        {
-            if (string.IsNullOrEmpty(actor.Id) || string.IsNullOrEmpty(actor.Name))
-                throw new ArgumentException("An actor needs a non-empty id and name.", nameof(actor));
             body["actor"] = new Dictionary<string, object?> { ["id"] = actor.Id, ["name"] = actor.Name };
-        }
         return body;
     }
 

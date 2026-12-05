@@ -1092,9 +1092,12 @@ internal static class ContextResultParser
     {
         JsonRead.RequireObject(el, "guide summary");
         return new GuideSummary(
-            guide: ReadArtifactReference(JsonRead.RequiredProperty(el, "guide")),
+            kind: new ArtifactKind(JsonRead.RequiredString(el, "kind")),
+            id: JsonRead.RequiredString(el, "id"),
+            version: JsonRead.RequiredString(el, "version"),
             name: JsonRead.RequiredString(el, "name"))
         {
+            Digest = JsonRead.OptionalString(el, "digest"),
             Issuer = JsonRead.OptionalString(el, "issuer"),
             Issued = JsonRead.OptionalString(el, "issued"),
             Contact = JsonRead.OptionalString(el, "contact"),
@@ -1164,7 +1167,7 @@ internal static class ContextResultParser
     {
         JsonRead.RequireObject(el, "rendered surface");
         return new RenderedSurface(
-            surface: JsonRead.RequiredString(el, "surface"),
+            scopeId: JsonRead.RequiredString(el, "scopeId"),
             label: JsonRead.RequiredString(el, "label"),
             rendered: JsonRead.RequiredString(el, "rendered"),
             valid: JsonRead.RequiredBool(el, "valid"),
@@ -1191,7 +1194,7 @@ internal static class ContextResultParser
     {
         JsonRead.RequireObject(el, "guide decision record");
         return new GuideDecisionRecord(
-            recordId: JsonRead.RequiredString(el, "recordId"),
+            decisionDigest: JsonRead.RequiredString(el, "decisionDigest"),
             decidedAt: JsonRead.RequiredString(el, "decidedAt"),
             actor: ParseGuideActorElement(JsonRead.RequiredProperty(el, "actor")),
             findingId: JsonRead.RequiredString(el, "findingId"),

@@ -21,10 +21,10 @@ public class DocumentDecisionTests
 
     private static string DecisionBody(bool recorded, string result) => $$"""
         { "recorded": {{(recorded ? "true" : "false")}},
-          "record": { "recordId": "sha256:record", "decidedAt": "2026-12-05T16:02:11.402Z",
+          "record": { "decisionDigest": "sha256:record", "decidedAt": "2026-12-05T16:02:11.402Z",
                       "actor": { "id": "jrivera@agency.example", "name": "J. Rivera, Program Analyst" },
                       "findingId": "sha256:finding", "decision": "accepted",
-                      "guide": { "guide": {"kind":"guide","id":"g1","version":"1.0.0"}, "name": "Notional Guide", "issuer": "Notional Office", "issued": "2026-06-02" },
+                      "guide": { "kind":"guide","id":"g1","version":"1.0.0", "name": "Notional Guide", "issuer": "Notional Office", "issued": "2026-06-02" },
                       "rule": {{Rule}}, "ruleName": "Sensitive content", "reference": "4.2",
                       "passageText": "This paragraph is sensitive.", "passageTruncated": false,
                       "evidence": [ { "start": 23, "end": 32, "offsetEncoding": "utf-8-bytes", "rule": {{Rule}}, "matched": "sensitive" } ],
@@ -39,7 +39,7 @@ public class DocumentDecisionTests
 
     private const string Result = """
         { "rendered": "SENSITIVE", "assertions": [ { "categoryId": "level", "conceptId": "SENSITIVE" } ],
-          "surfaces": [ { "surface": "authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "valid": true, "errors": [] } ],
+          "surfaces": [ { "scopeId": "authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "valid": true, "errors": [] } ],
           "basis": [ { "citation": "Notional Guide, item 4.2", "rule": { "artifact": {"kind":"guide","id":"g1","version":"1.0.0"}, "ruleId": "r1", "ruleDigest": "sha256:rule" } } ] }
         """;
 
@@ -71,9 +71,9 @@ public class DocumentDecisionTests
             Assert.Equal("2026-12-05", sent["documentDate"]!.GetValue<string>());
             Assert.Equal("jrivera@agency.example", sent["actor"]!["id"]!.GetValue<string>());
             Assert.Equal("J. Rivera, Program Analyst", sent["actor"]!["name"]!.GetValue<string>());
-            Assert.Equal("sha256:finding", sent["decision"]!["findingId"]!.GetValue<string>());
-            Assert.Equal("accepted", sent["decision"]!["decision"]!.GetValue<string>());
-            Assert.Equal("Confirmed.", sent["decision"]!["reason"]!.GetValue<string>());
+            Assert.Equal("sha256:finding", sent["determination"]!["findingId"]!.GetValue<string>());
+            Assert.Equal("accepted", sent["determination"]!["decision"]!.GetValue<string>());
+            Assert.Equal("Confirmed.", sent["determination"]!["reason"]!.GetValue<string>());
             Assert.Null(sent["guideDeterminations"]);
         }
     }
@@ -85,7 +85,7 @@ public class DocumentDecisionTests
         using (client)
         {
             await client.Document!.DecideAsync("text", new GuideFindingDetermination("f", GuideFindingDecision.Rejected), Reviewer);
-            var decision = JsonNode.Parse(handler.Requests[^1].Body!)!["decision"]!.AsObject();
+            var decision = JsonNode.Parse(handler.Requests[^1].Body!)!["determination"]!.AsObject();
             Assert.False(decision.ContainsKey("reason"));
         }
     }
@@ -101,7 +101,9 @@ public class DocumentDecisionTests
 
             Assert.True(envelope.Result.Recorded);
             var record = envelope.Result.Record;
-            Assert.Equal("sha256:record", record.RecordId);
+            Assert.Equal("sha256:record", record.DecisionDigest);
+            Assert.Equal("g1", record.Guide.Id);
+            Assert.Equal("authority", Assert.Single(record.Result!.Surfaces).ScopeId);
             Assert.Equal("2026-12-05T16:02:11.402Z", record.DecidedAt);
             Assert.Equal("J. Rivera, Program Analyst", record.Actor.Name);
             Assert.Equal(GuideFindingDecision.Accepted, record.Decision);
@@ -202,35 +204,28 @@ public class DocumentDecisionTests
     }
 
     [Theory]
-    [InlineData("2026-02-30")]
-    [InlineData("2026-1-05")]
-    [InlineData("05/12/2026")]
-    [InlineData("")]
-    public async Task ADocumentDateThatIsNotARealCalendarDateIsRefusedBeforeAnythingIsSent(string date)
+    [InlineData("invalid-document-date")]
+    [InlineData("invalid-actor")]
+    [InlineData("invalid-reason")]
+    public async Task Decide_ReportsTheRuntimesRefusalOfItsInput(string detail)
     {
-        var (client, handler) = await CtxClientFactory.ConnectAsync(Route(DecisionBody(true, Result)));
+        var routes = new Dictionary<string, (HttpStatusCode, string)>
+        {
+            ["/document/decision"] = (HttpStatusCode.BadRequest, $$"""{"error":"invalid_input","code":"INVALID_INPUT","detail":"{{detail}}"}"""),
+        };
+        var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            await Assert.ThrowsAsync<ArgumentException>(() => client.Document!.AuditAsync("text", null, documentDate: date));
-            await Assert.ThrowsAsync<ArgumentException>(() => client.Document!.DecideAsync(
-                "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), Reviewer, documentDate: date));
-            Assert.Empty(handler.Requests.FindAll(request => request.Path.Contains("/document/", StringComparison.Ordinal)));
-        }
-    }
+            var actor = new GuideActor("jrivera", "J. Rivera,\nProgram Analyst");
+            var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Document!.DecideAsync(
+                "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), actor, documentDate: "2026-02-30"));
+            Assert.Equal(400, error.StatusCode);
+            Assert.Equal(detail, error.Detail);
 
-    [Theory]
-    [InlineData("", "J. Rivera")]
-    [InlineData("jrivera", "")]
-    public async Task AnActorWithNothingInItIsRefusedBeforeAnythingIsSent(string id, string name)
-    {
-        var (client, handler) = await CtxClientFactory.ConnectAsync(Route(DecisionBody(true, Result)));
-        using (client)
-        {
-            var actor = new GuideActor(id, name);
-            await Assert.ThrowsAsync<ArgumentException>(() => client.Document!.AuditAsync("text", null, actor: actor));
-            await Assert.ThrowsAsync<ArgumentException>(() => client.Document!.DecideAsync(
-                "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), actor));
-            Assert.Empty(handler.Requests.FindAll(request => request.Path.Contains("/document/", StringComparison.Ordinal)));
+            // The runtime is the one that judges the input, so it reaches the wire as given.
+            var sent = JsonNode.Parse(handler.Requests[^1].Body!)!;
+            Assert.Equal("2026-02-30", sent["documentDate"]!.GetValue<string>());
+            Assert.Equal("J. Rivera,\nProgram Analyst", sent["actor"]!["name"]!.GetValue<string>());
         }
     }
 

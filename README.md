@@ -203,7 +203,7 @@ Every call on the view sends the key as `?scheme=`, including the label presets 
 
 ## Guide findings and decisions
 
-`Document.AuditAsync` takes the document's date and the person applying guidance. `documentDate` is `YYYY-MM-DD`, and it is what a guide's duration in years counts from; without it such a duration is not resolved and the audit says so in its limitations. `actor` is the person as your application identified them from its own sign-in, never something typed into the document. A date that is not a real calendar date, or an actor with an empty id or name, throws `ArgumentException` before anything is sent.
+`Document.AuditAsync` takes the document's date and the person applying guidance. `documentDate` is `YYYY-MM-DD`, and it is what a guide's duration in years counts from; without it such a duration is not resolved and the audit says so in its limitations. `actor` is the person as your application identified them from its own sign-in, never something typed into the document. The runtime judges both: a date that is not a real calendar date, an actor whose `id` or `name` is blank or holds a control character or line break, and a `reason` holding a control character other than a line break or tab are refused with code `INVALID_INPUT` and the detail `invalid-document-date`, `invalid-actor` or `invalid-reason`.
 
 When the guides in a Context match a paragraph, each match is a `GuideNomination` in `GuideAssessment.Evaluation.Nominations`, with the rule's name, reference, text and duration, the `Passage` it was found in, and `ProposedRendered`. `GuideAssessment.Guides` lists each guide the audit searched. Show the author the guide's name, the rule's reference and the passage, and let them answer.
 
@@ -211,12 +211,12 @@ When the guides in a Context match a paragraph, each match is a `GuideNomination
 
 ```csharp
 var actor = new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst");
-var decision = new GuideFindingDetermination(nomination.FindingId, GuideFindingDecision.Accepted)
+var determination = new GuideFindingDetermination(nomination.FindingId, GuideFindingDecision.Accepted)
 {
     Reason = "The paragraph states what the rule describes.",
 };
 
-var recorded = await ctx.Document!.DecideAsync(documentText, decision, actor, documentDate: "2026-12-05");
+var recorded = await ctx.Document!.DecideAsync(documentText, determination, actor, documentDate: "2026-12-05");
 
 Console.WriteLine(recorded.Result.Recorded); // true only when the runtime's audit log kept the record
 Console.WriteLine(recorded.Result.Record.Result?.Rendered);
@@ -224,7 +224,7 @@ foreach (var surface in recorded.Result.Record.Result?.Surfaces ?? Array.Empty<R
     Console.WriteLine($"{surface.Label}: {surface.Rendered}");
 ```
 
-`Reason` is optional. A decision is sent once. If the connection fails, `DecideAsync` throws `EzClassifyClientException` instead of sending it again, because the server may already have recorded it; ask again only when you want a second record. A decision on a finding the document does not hold is refused with code `INVALID_INPUT` and detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
+`Reason` is optional. A decision is sent once. If the connection fails, `DecideAsync` throws `EzClassifyClientException` instead of sending it again, because the server may already have recorded it; ask again only when you want a second record. A decision on a finding the document does not hold is refused with the detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
 
 ## Reading a marking and writing one
 
