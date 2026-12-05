@@ -1089,9 +1089,15 @@ public sealed class ContextDocumentOps
     /// <summary>
     /// Record one person's decision on a guide finding and receive the audit of
     /// the document that decision leads to. The decision replaces any
-    /// determination on the same finding. The call is never cached and is sent
-    /// exactly once: after a connection failure it is not repeated, because the
-    /// server may already have recorded it.
+    /// determination on the same finding. The call is never cached and this
+    /// client sends it once: it never resends it after a failure. After a
+    /// timeout, a failure once the request left, or an answer it cannot read,
+    /// it is unknown whether the runtime recorded the decision; only a refusal
+    /// from the runtime (an <see cref="EzClassifyClientException"/> with a 4xx
+    /// status) means nothing was written. A caller-supplied <c>HttpClient</c>
+    /// must exclude this route from any retry or resilience policy and must
+    /// not follow a 307 or 308 for it; the platform handler's own behavior on a
+    /// stale kept-alive connection is not controlled here.
     /// </summary>
     /// <param name="text">The document text the decision was made on.</param>
     /// <param name="determination">The decision on a finding, naming a finding the document holds. It replaces any determination on the same finding.</param>

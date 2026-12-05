@@ -138,11 +138,14 @@ public class DocumentDecisionTests
     [Fact]
     public async Task Decide_RefusesAResponseMissingTheRecord()
     {
-        var (client, _) = await CtxClientFactory.ConnectAsync(Route("""{ "recorded": true, "report": {} }"""));
+        var withoutRecord = JsonNode.Parse(DecisionBody(true, Result))!.AsObject();
+        withoutRecord.Remove("record");
+        var (client, _) = await CtxClientFactory.ConnectAsync(Route(withoutRecord.ToJsonString()));
         using (client)
         {
-            await Assert.ThrowsAnyAsync<Exception>(() => client.Document!.DecideAsync(
+            var error = await Assert.ThrowsAsync<System.Text.Json.JsonException>(() => client.Document!.DecideAsync(
                 "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), Reviewer));
+            Assert.Equal("$.result.record", error.Path);
         }
     }
 
@@ -160,6 +163,7 @@ public class DocumentDecisionTests
                 "text", new GuideFindingDetermination("sha256:gone", GuideFindingDecision.Accepted), Reviewer));
             Assert.Equal(400, error.StatusCode);
             Assert.Equal("INVALID_INPUT", error.Code);
+            Assert.Equal(EzClassifyClientErrorKind.InvalidInput, error.Kind);
             Assert.Equal("unknown-finding", error.Detail);
         }
     }
@@ -178,17 +182,22 @@ public class DocumentDecisionTests
     }
 
     [Fact]
-    public async Task Decide_IsNotRepeatedAfterATransportFailure()
+    public async Task Decide_ReachesAServerOnceWhenTheServerDropsTheConnectionAfterReadingIt()
     {
-        var handler = new DecisionFailureHandler();
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:8080") };
-        using var client = await EzClassifyClient.ConnectAsync(http, "acme-marking", "1.0.0");
+        // The server answers the connect-time description on a kept-alive
+        // connection, then reads the decision off that same connection and
+        // closes it without answering. That is the case a transport might be
+        // tempted to resend, and it counts every decision that arrives.
+        await using var server = DroppingServer.Start();
+        using var client = await EzClassifyClient.ConnectAsync(server.Url, "acme-marking", "1.0.0");
 
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Document!.DecideAsync(
             "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), Reviewer));
 
         Assert.Null(error.StatusCode);
-        Assert.Equal(1, handler.DecisionAttempts);
+        await Task.Delay(300);
+        Assert.Equal(1, server.DecisionsReceived);
+        Assert.Equal(1, server.ConnectionsAccepted);
     }
 
     [Fact]
@@ -220,6 +229,7 @@ public class DocumentDecisionTests
             var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Document!.DecideAsync(
                 "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), actor, documentDate: "2026-02-30"));
             Assert.Equal(400, error.StatusCode);
+            Assert.Equal(EzClassifyClientErrorKind.InvalidInput, error.Kind);
             Assert.Equal(detail, error.Detail);
 
             // The runtime is the one that judges the input, so it reaches the wire as given.
@@ -245,22 +255,97 @@ public class DocumentDecisionTests
         }
     }
 
-    // Answers the connect-time description, then drops every decision before a response.
-    private sealed class DecisionFailureHandler : HttpMessageHandler
+    // A loopback HTTP server: it answers the context description on a kept-alive
+    // connection, and closes the connection on reading a decision, with no answer.
+    private sealed class DroppingServer : IAsyncDisposable
     {
-        public int DecisionAttempts { get; private set; }
+        private readonly System.Net.Sockets.TcpListener _listener;
+        private readonly Task _loop;
+        private int _decisions;
+        private int _connections;
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        private DroppingServer(System.Net.Sockets.TcpListener listener)
         {
-            if ((request.RequestUri?.PathAndQuery ?? "").EndsWith("/document/decision", StringComparison.Ordinal))
+            _listener = listener;
+            Url = $"http://127.0.0.1:{((System.Net.IPEndPoint)listener.LocalEndpoint).Port}/";
+            _loop = AcceptAsync();
+        }
+
+        public string Url { get; }
+
+        public int ConnectionsAccepted => Volatile.Read(ref _connections);
+
+        public int DecisionsReceived => Volatile.Read(ref _decisions);
+
+        public static DroppingServer Start()
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            return new DroppingServer(listener);
+        }
+
+        private async Task AcceptAsync()
+        {
+            while (true)
             {
-                DecisionAttempts++;
-                throw new HttpRequestException("Connection reset");
+                System.Net.Sockets.TcpClient socket;
+                try { socket = await _listener.AcceptTcpClientAsync().ConfigureAwait(false); }
+                catch (Exception) { return; }
+                Interlocked.Increment(ref _connections);
+                _ = Task.Run(() => ServeAsync(socket));
             }
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        }
+
+        private async Task ServeAsync(System.Net.Sockets.TcpClient socket)
+        {
+            using (socket)
             {
-                Content = new StringContent(ContextProbe.Body, System.Text.Encoding.UTF8, "application/json"),
-            });
+                var stream = socket.GetStream();
+                var buffer = new List<byte>();
+                var one = new byte[1];
+                try
+                {
+                    while (true)
+                    {
+                        buffer.Clear();
+                        while (!EndsWithBlankLine(buffer))
+                        {
+                            if (await stream.ReadAsync(one, 0, 1).ConfigureAwait(false) == 0) return;
+                            buffer.Add(one[0]);
+                        }
+                        var head = System.Text.Encoding.ASCII.GetString(buffer.ToArray());
+                        var length = 0;
+                        foreach (var line in head.Split(new[] { "\r\n" }, StringSplitOptions.RemoveEmptyEntries))
+                            if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                                length = int.Parse(line.Substring(15).Trim());
+                        for (var read = 0; read < length; read++)
+                            if (await stream.ReadAsync(one, 0, 1).ConfigureAwait(false) == 0) return;
+
+                        if (head.Contains("/document/decision"))
+                        {
+                            Interlocked.Increment(ref _decisions);
+                            return;
+                        }
+                        var body = System.Text.Encoding.UTF8.GetBytes(ContextProbe.Body);
+                        var reply = System.Text.Encoding.ASCII.GetBytes(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-EzClassify-Resolved-Version: 1.0.0\r\n"
+                            + $"Content-Length: {body.Length}\r\n\r\n");
+                        await stream.WriteAsync(reply, 0, reply.Length).ConfigureAwait(false);
+                        await stream.WriteAsync(body, 0, body.Length).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+
+        private static bool EndsWithBlankLine(List<byte> bytes) =>
+            bytes.Count >= 4 && bytes[bytes.Count - 4] == 13 && bytes[bytes.Count - 3] == 10
+            && bytes[bytes.Count - 2] == 13 && bytes[bytes.Count - 1] == 10;
+
+        public async ValueTask DisposeAsync()
+        {
+            _listener.Stop();
+            await _loop.ConfigureAwait(false);
         }
     }
 

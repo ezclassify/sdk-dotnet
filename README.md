@@ -224,7 +224,11 @@ foreach (var surface in recorded.Result.Record.Result?.Surfaces ?? Array.Empty<R
     Console.WriteLine($"{surface.Label}: {surface.Rendered}");
 ```
 
-`Reason` is optional. A decision is sent once. If the connection fails, `DecideAsync` throws `EzClassifyClientException` instead of sending it again, because the server may already have recorded it; ask again only when you want a second record. A decision on a finding the document does not hold is refused with the detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
+`Reason` is optional.
+
+A decision is sent once. Once the request has left, any exception from `DecideAsync` other than the runtime's own refusal (a dropped connection, a timeout or an answer the client cannot read) leaves it unknown whether the runtime wrote the record; only a refusal from the runtime, an `EzClassifyClientException` with a 4xx `StatusCode`, means nothing was written. `DecideAsync` never sends the request again after a failure, so call it again only when you want a second record. If you pass your own `HttpClient`, its handler must not resend the decision: exclude the `document/decision` route from any retry or resilience policy, and keep the handler from following a 307 or 308 redirect for it. The platform's own handler is outside this client's control: `SocketsHttpHandler` on .NET 10 did not resend a decision on a kept-alive connection the server closed after reading it, and what the .NET Framework handler (`HttpWebRequest`, used by the `netstandard2.0` build there) does for a stale kept-alive connection is the platform's behavior and is not covered here.
+
+A decision on a finding the document does not hold is refused with the detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
 
 ## Reading a marking and writing one
 
