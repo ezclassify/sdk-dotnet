@@ -1,4 +1,4 @@
-// Code generated from json-schemas@39bac62ba98ecbb274064ee7b02bc4342dcc8fa13e5f50626c1ec8d390c8e165 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
+// Code generated from json-schemas@d7d01ea66cd9f70bb6a77801629954842586b23cb93c51cc9651c73fadfe9f79 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -761,7 +761,7 @@ public sealed record EvaluationResult
     /// <param name="aggregatedMarking">The effective markings rolled up into one marking by the target scheme. Empty when no rule contributed, or when the result spans more than one target scheme, in which case <c>aggregatedMarkings</c> holds one per scheme.</param>
     /// <param name="breakdown">One entry per evaluated rule: for each guide, its selected rules, then its computed rules.</param>
     /// <param name="contributingBreakdown">Subset of <c>breakdown</c> that actually contributed to <c>aggregatedMarking</c> (i.e. <c>breakdown.filter(b =&gt; !b.wasOverridden)</c>). Precomputed so UI layers stop re-filtering the full breakdown.</param>
-    /// <param name="effectiveMarkings">The marking each contributing rule's outcome resolves to. Overridden rules contribute none.</param>
+    /// <param name="effectiveMarkings">The marking each contributing rule's outcome resolves to. Overridden rules contribute none. In the detail of a guide compiled result, each is written as the marking's own text, as <c>aggregatedMarking</c> is there.</param>
     /// <param name="selectedRules">The selected rules that were evaluated. Rules with a <c>when</c> condition are computed, not selected, and are not listed here.</param>
     public EvaluationResult(IReadOnlyList<GuideRule> activeComputedRules, string aggregatedMarking, IReadOnlyList<GuideBreakdownEntry> breakdown, IReadOnlyList<GuideBreakdownEntry> contributingBreakdown, IReadOnlyList<string> effectiveMarkings, IReadOnlyList<GuideRule> selectedRules)
     {
@@ -785,7 +785,7 @@ public sealed record EvaluationResult
     /// <summary>Subset of <c>breakdown</c> that actually contributed to <c>aggregatedMarking</c> (i.e. <c>breakdown.filter(b =&gt; !b.wasOverridden)</c>). Precomputed so UI layers stop re-filtering the full breakdown.</summary>
     public IReadOnlyList<GuideBreakdownEntry> ContributingBreakdown { get; }
 
-    /// <summary>The marking each contributing rule's outcome resolves to. Overridden rules contribute none.</summary>
+    /// <summary>The marking each contributing rule's outcome resolves to. Overridden rules contribute none. In the detail of a guide compiled result, each is written as the marking's own text, as <c>aggregatedMarking</c> is there.</summary>
     public IReadOnlyList<string> EffectiveMarkings { get; }
 
     /// <summary>The selected rules that were evaluated. Rules with a <c>when</c> condition are computed, not selected, and are not listed here.</summary>
