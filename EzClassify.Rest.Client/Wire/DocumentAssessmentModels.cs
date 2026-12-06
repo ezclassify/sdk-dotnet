@@ -836,7 +836,7 @@ public sealed record GuideNomination
     /// <param name="passage">The paragraph the evidence was found in: what the author is asked about.</param>
     /// <param name="evidence">Evidence occurrences supporting the nomination.</param>
     /// <param name="proposedAssertions">Assertions the rule would propose if accepted.</param>
-    /// <param name="proposedRendered">What the rule's outcome reads as in the scheme, for display.</param>
+    /// <param name="proposedRendered">What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</param>
     public GuideNomination(string findingId, string origin, RuleReference rule, string ruleName, DocumentPassage passage, IReadOnlyList<ContentEvidenceSpan> evidence, IReadOnlyList<AssertionReference> proposedAssertions, string proposedRendered)
     {
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
@@ -870,7 +870,7 @@ public sealed record GuideNomination
     /// <summary>Assertions the rule would propose if accepted.</summary>
     public IReadOnlyList<AssertionReference> ProposedAssertions { get; }
 
-    /// <summary>What the rule's outcome reads as in the scheme, for display.</summary>
+    /// <summary>What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</summary>
     public string ProposedRendered { get; }
 
     /// <summary>The rule's reference in its guide, such as an item number.</summary>
@@ -1075,7 +1075,7 @@ public sealed record AssertionSupport
     public IReadOnlyList<GuideFactReference> FactReferences { get; }
 }
 
-/// <summary>One surface of a marking other than its default, with the facts it holds.</summary>
+/// <summary>One surface of a marking other than the one its own text is written on, with the facts it holds.</summary>
 public sealed record RenderedSurface
 {
     /// <summary>Creates the record from the members it requires.</summary>
@@ -1196,11 +1196,11 @@ public sealed record GuideCompiledResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are.</param>
-    /// <param name="rendered">Scheme-rendered marking for the compiled assertions.</param>
+    /// <param name="rendered">The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view a whole takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. Facts another declared surface writes are in <c>surfaces</c>; a fact a rule states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</param>
     /// <param name="valid">Whether the compiled marking stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">Validation errors from scheme processing.</param>
     /// <param name="warnings">Non-fatal scheme-processing warnings.</param>
-    /// <param name="surfaces">The marking's other surfaces that hold facts, such as a record of authority, in scheme order.</param>
+    /// <param name="surfaces">Each other scope with a surface in <c>render.surfaces</c> whose output writes a fact of the marking, such as a record of authority, written in its default view and judged as that surface, in scheme order. A category default the scheme fills there counts, as the scheme's own rendering writes it. Always empty for a scheme that declares one format for every marking.</param>
     /// <param name="basis">Each basis the marking rests on. More than one is the list a scheme's "several" wording points to.</param>
     /// <param name="directRules">Direct rules contributing to the result.</param>
     /// <param name="computedRules">The computed rules the decided rules activated, and which ones activated each.</param>
@@ -1224,7 +1224,7 @@ public sealed record GuideCompiledResult
     /// <summary>Effective compiled assertions, listed in print order as a validate result's are.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
-    /// <summary>Scheme-rendered marking for the compiled assertions.</summary>
+    /// <summary>The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view a whole takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. Facts another declared surface writes are in <c>surfaces</c>; a fact a rule states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</summary>
     public string Rendered { get; }
 
     /// <summary>Whether the compiled marking stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
@@ -1236,7 +1236,7 @@ public sealed record GuideCompiledResult
     /// <summary>Non-fatal scheme-processing warnings.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
 
-    /// <summary>The marking's other surfaces that hold facts, such as a record of authority, in scheme order.</summary>
+    /// <summary>Each other scope with a surface in <c>render.surfaces</c> whose output writes a fact of the marking, such as a record of authority, written in its default view and judged as that surface, in scheme order. A category default the scheme fills there counts, as the scheme's own rendering writes it. Always empty for a scheme that declares one format for every marking.</summary>
     public IReadOnlyList<RenderedSurface> Surfaces { get; }
 
     /// <summary>Each basis the marking rests on. More than one is the list a scheme's "several" wording points to.</summary>
@@ -1380,7 +1380,7 @@ public sealed record GuideContentEvaluation
     public IReadOnlyList<AssessmentLimitation> Limitations { get; }
 }
 
-/// <summary>Coverage of one guide unit against determined and projected requirements.</summary>
+/// <summary>Coverage of one guide unit against determined and projected requirements. Each report compares the authored marking with the facts the compiled marking's own output writes, as <c>GuideCompiledResult.Rendered</c> describes, and its <c>rendered</c> is that compiled marking's own text. With no authored marking, every such fact is missing, and the unit is covered only when there are none.</summary>
 public sealed record GuideScopeCoverage
 {
     /// <summary>Creates the record from the members it requires.</summary>
@@ -1418,8 +1418,8 @@ public sealed record DocumentGuideAssessment
     /// <param name="unitCoverage">Determined/projected coverage for each evaluation unit.</param>
     /// <param name="determinedRequiredWhole">Whole-document requirement from accepted/manual facts.</param>
     /// <param name="projectedRequiredWhole">Advisory whole-document requirement including unresolved facts.</param>
-    /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement.</param>
-    /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement.</param>
+    /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</param>
+    /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</param>
     public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage)
     {
         Status = status;
@@ -1466,10 +1466,10 @@ public sealed record DocumentGuideAssessment
     /// <summary>Advisory whole-document requirement including unresolved facts.</summary>
     public GuideCompiledResult? ProjectedRequiredWhole { get; }
 
-    /// <summary>Authored whole coverage of the determined requirement.</summary>
+    /// <summary>Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</summary>
     public CoverageReport? DeterminedWholeCoverage { get; }
 
-    /// <summary>Authored whole coverage of the projected requirement.</summary>
+    /// <summary>Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</summary>
     public CoverageReport? ProjectedWholeCoverage { get; }
 
     /// <summary>Evidence and unit detail, omitted by the summary profile.</summary>
@@ -1590,9 +1590,9 @@ public sealed record GuideDecisionRecord
 public sealed record GuideDecisionResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="rendered">The marking, rendered.</param>
+    /// <param name="rendered">The marking's own text, as <c>GuideCompiledResult.Rendered</c> defines it.</param>
     /// <param name="assertions">The facts the marking states.</param>
-    /// <param name="surfaces">The marking's other surfaces that hold facts.</param>
+    /// <param name="surfaces">The marking's other surfaces that hold facts, as <c>GuideCompiledResult.Surfaces</c> defines them.</param>
     /// <param name="basis">Each basis the marking rests on.</param>
     public GuideDecisionResult(string rendered, IReadOnlyList<AssertionReference> assertions, IReadOnlyList<RenderedSurface> surfaces, IReadOnlyList<GuideBasis> basis)
     {
@@ -1602,13 +1602,13 @@ public sealed record GuideDecisionResult
         Basis = basis ?? throw new ArgumentNullException(nameof(basis));
     }
 
-    /// <summary>The marking, rendered.</summary>
+    /// <summary>The marking's own text, as <c>GuideCompiledResult.Rendered</c> defines it.</summary>
     public string Rendered { get; }
 
     /// <summary>The facts the marking states.</summary>
     public IReadOnlyList<AssertionReference> Assertions { get; }
 
-    /// <summary>The marking's other surfaces that hold facts.</summary>
+    /// <summary>The marking's other surfaces that hold facts, as <c>GuideCompiledResult.Surfaces</c> defines them.</summary>
     public IReadOnlyList<RenderedSurface> Surfaces { get; }
 
     /// <summary>Each basis the marking rests on.</summary>
