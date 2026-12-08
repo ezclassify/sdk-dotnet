@@ -273,7 +273,7 @@ public class DocumentSemanticConformanceTests
         {
             case "equals":
                 Assert.True(matches.Count == 1, $"{requestId}: expected one match for {path}, found {matches.Count}.");
-                AssertJsonEqual(assertion["value"], matches[0], requestId + ": " + path);
+                AssertJsonEqual(assertion["value"], OmitNullMembers(matches[0]), requestId + ": " + path);
                 break;
             case "present":
                 Assert.NotEmpty(matches);
@@ -342,6 +342,27 @@ public class DocumentSemanticConformanceTests
             return;
         }
         AssertJsonEqual(expected, actual, path);
+    }
+
+    // The wire omits an absent optional member; the DTOs read it back as null. An equals
+    // assertion compares the wire shape, so a null member inside the matched value is dropped
+    // first. A matched value that is itself null stays null.
+    private static JsonNode? OmitNullMembers(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                var pruned = new JsonObject();
+                foreach (var (key, value) in obj)
+                    if (value is not null) pruned[key] = OmitNullMembers(value);
+                return pruned;
+            case JsonArray array:
+                var items = new JsonArray();
+                foreach (var item in array) items.Add(OmitNullMembers(item));
+                return items;
+            default:
+                return node?.DeepClone();
+        }
     }
 
     private static void AssertJsonEqual(JsonNode? expected, JsonNode? actual, string path)
