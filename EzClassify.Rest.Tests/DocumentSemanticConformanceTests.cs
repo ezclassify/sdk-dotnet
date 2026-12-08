@@ -273,7 +273,7 @@ public class DocumentSemanticConformanceTests
         {
             case "equals":
                 Assert.True(matches.Count == 1, $"{requestId}: expected one match for {path}, found {matches.Count}.");
-                AssertWireShapeEqual(assertion["value"], matches[0], requestId + ": " + path);
+                AssertJsonEqual(assertion["value"], OmitNullMembers(matches[0]), requestId + ": " + path);
                 break;
             case "present":
                 Assert.NotEmpty(matches);
@@ -344,36 +344,24 @@ public class DocumentSemanticConformanceTests
         AssertJsonEqual(expected, actual, path);
     }
 
-    // An equals assertion states the wire shape. The DTOs read an optional member the wire
-    // omitted back as null, so an actual member that is null may stand where the expected
-    // value has no such member. Nothing else is relaxed: a member the expected value names,
-    // including one it names as null, has to be present and equal, and any non-null member
-    // the expected value does not name is a difference.
-    private static void AssertWireShapeEqual(JsonNode? expected, JsonNode? actual, string path)
+    // The wire omits an absent optional member; the DTOs read it back as null. An equals
+    // assertion compares the wire shape, so a null member inside the matched value is dropped
+    // first. A matched value that is itself null stays null.
+    private static JsonNode? OmitNullMembers(JsonNode? node)
     {
-        if (expected is null) { Assert.True(actual is null, path + $": expected null, received {actual}"); return; }
-        Assert.True(actual is not null, path + $": expected {expected.ToJsonString()}, received null");
-        switch (expected)
+        switch (node)
         {
-            case JsonObject expectedObject:
-                var actualObject = Assert.IsType<JsonObject>(actual);
-                foreach (var property in expectedObject)
-                {
-                    Assert.True(actualObject.ContainsKey(property.Key), path + ": missing " + property.Key);
-                    AssertWireShapeEqual(property.Value, actualObject[property.Key], path + "." + property.Key);
-                }
-                foreach (var property in actualObject)
-                    Assert.True(property.Value is null || expectedObject.ContainsKey(property.Key), path + ": unexpected " + property.Key + " = " + property.Value);
-                return;
-            case JsonArray expectedArray:
-                var actualArray = Assert.IsType<JsonArray>(actual);
-                Assert.True(expectedArray.Count == actualArray.Count, path + $": expected {expectedArray.Count} items, received {actualArray.Count}");
-                for (var index = 0; index < expectedArray.Count; index++)
-                    AssertWireShapeEqual(expectedArray[index], actualArray[index], path + "[" + index + "]");
-                return;
+            case JsonObject obj:
+                var pruned = new JsonObject();
+                foreach (var (key, value) in obj)
+                    if (value is not null) pruned[key] = OmitNullMembers(value);
+                return pruned;
+            case JsonArray array:
+                var items = new JsonArray();
+                foreach (var item in array) items.Add(OmitNullMembers(item));
+                return items;
             default:
-                AssertJsonEqual(expected, actual, path);
-                return;
+                return node?.DeepClone();
         }
     }
 

@@ -286,82 +286,35 @@ public class ContextResultParserTests
         Assert.Equal(new DocumentMarkingRequirements(whole: true, part: false), result.Result.MarkingRequirements);
     }
 
-    private const string AuditRule = """{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:rule"}""";
-
-    private static string AuditWithWrites(string writes)
+    [Fact]
+    public void ParseDocumentAudit_ReadsEachFindingsUnitAndWhetherItsMarkingCoversIt()
     {
-        const string assertion = """{"categoryId":"source","conceptId":"derived_from","confidence":"certain","source":"parse"}""";
-        const string surface = $$"""{"scopeId":"authority","label":"Record of authority","rendered":"Derived from: Guide, item 1","assertions":[{{assertion}}],"valid":true,"errors":[]}""";
-        const string compiled = $$"""{"assertions":[],"rendered":"MID","valid":true,"errors":[],"warnings":[],"surfaces":[{{surface}}],"basis":[{"citation":"Guide, item 1","rule":{{AuditRule}},"statedOn":["authority"]}],"directRules":[],"computedRules":[],"overriddenRules":[],"supportIds":[]}""";
-        return $$"""
+        const string rule = """{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:rule"}""";
+        const string surface = """{"scopeId":"authority","label":"Record of authority","rendered":"Derived from: Guide, item 1","valid":true,"errors":[]}""";
+        const string compiled = $$"""{"assertions":[],"rendered":"MID","valid":true,"errors":[],"warnings":[],"surfaces":[{{surface}}],"basis":[{"citation":"Guide, item 1","rule":{{rule}}}],"directRules":[],"computedRules":[],"overriddenRules":[],"supportIds":[]}""";
+        var result = ContextResultParser.ParseContextDocumentAuditResult($$"""
           {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
            "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":1,"evidenceSpans":1,"guideUnits":1,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0} },
            "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],
              "overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:doc","markingRequirements":{"whole":true,"part":true},"limitations":[],
              "guideAssessment":{"status":"determined-insufficient","guides":[],"nominationCount":1,"unresolvedCount":0,"acceptedCount":1,"rejectedCount":0,"evidenceSpanCount":1,
                "unitCoverage":[],"determinedRequiredWhole":null,"projectedRequiredWhole":null,"determinedWholeCoverage":null,"projectedWholeCoverage":null,
-               "writes":{{writes}},
                "evaluation":{"documentDigest":"sha256:doc","determinations":[],"manualSelections":[],"supportCatalog":[],"limitations":[],
                  "unresolvedFindingIds":[],"acceptedFindingIds":["f1"],"rejectedFindingIds":[],
-                 "nominations":[{"findingId":"f1","origin":"lexical","rule":{{AuditRule}},"ruleName":"Rule","passage":{"start":0,"end":4,"offsetEncoding":"utf-8-bytes"},
+                 "nominations":[{"findingId":"f1","origin":"lexical","rule":{{rule}},"ruleName":"Rule","passage":{"start":0,"end":4,"offsetEncoding":"utf-8-bytes"},
                    "evidence":[],"proposedAssertions":[],"proposedRendered":"MID","scopeId":"part-1","covered":false}],
                  "units":[{"scopeId":"part-1","start":0,"end":4,"offsetEncoding":"utf-8-bytes","determined":{{compiled}},"projected":null}] } } } }
-          """;
-    }
+          """);
 
-    [Fact]
-    public void ParseDocumentAudit_ReadsAWritableSetWithItsEditsAndTheLinksBetweenGuidanceAndUnits()
-    {
-        var result = ContextResultParser.ParseContextDocumentAuditResult(AuditWithWrites("""
-          {"writable":true,"refused":[],"edits":[
-            {"scopeId":"part-1","target":{"start":3,"end":9},"replaces":"(C//XY)","text":"(S//XY)"},
-            {"scopeId":"authority","target":null,"replaces":"","text":"Derived from: Guide, item 1"}]}
-          """));
-
-        var assessment = result.Result.GuideAssessment!;
-        var writes = assessment.Writes!;
-        Assert.True(writes.Writable);
-        Assert.Empty(writes.Refused);
-        Assert.Equal(2, writes.Edits.Count);
-        var marked = writes.Edits[0];
-        Assert.Equal("part-1", marked.ScopeId);
-        Assert.Equal(new GuideEditRange(3, 9), marked.Target);
-        Assert.Equal("(C//XY)", marked.Replaces);
-        Assert.Equal("(S//XY)", marked.Text);
-        var held = writes.Edits[1];
-        Assert.Equal("authority", held.ScopeId);
-        Assert.Null(held.Target);
-        Assert.Equal("", held.Replaces);
-        Assert.Equal("Derived from: Guide, item 1", held.Text);
-        var nomination = Assert.Single(assessment.Evaluation!.Nominations);
+        var evaluation = result.Result.GuideAssessment!.Evaluation!;
+        var nomination = Assert.Single(evaluation.Nominations);
         Assert.Equal("part-1", nomination.ScopeId);
         Assert.False(nomination.Covered);
-        var unit = Assert.Single(assessment.Evaluation.Units);
-        Assert.Equal("authority", Assert.Single(Assert.Single(unit.Determined!.Basis).StatedOn));
-    }
-
-    [Fact]
-    public void ParseDocumentAudit_ReadsAnUnwritableSetWithEveryRefusedScope()
-    {
-        var result = ContextResultParser.ParseContextDocumentAuditResult(AuditWithWrites("""
-          {"writable":false,"edits":[],"refused":[
-            {"scopeId":"part-1","errors":[{"message":"The marking does not read in full.","constraintId":"unread"}]}]}
-          """));
-
-        var writes = result.Result.GuideAssessment!.Writes!;
-        Assert.False(writes.Writable);
-        Assert.Empty(writes.Edits);
-        var refusal = Assert.Single(writes.Refused);
-        Assert.Equal("part-1", refusal.ScopeId);
-        Assert.Equal("The marking does not read in full.", Assert.Single(refusal.Errors).Message);
-    }
-
-    [Fact]
-    public void ParseDocumentAudit_ReadsNoWriteSetWhenNoFindingIsAccepted()
-    {
-        var result = ContextResultParser.ParseContextDocumentAuditResult(AuditWithWrites("null"));
-
-        Assert.Null(result.Result.GuideAssessment!.Writes);
+        var unit = Assert.Single(evaluation.Units);
+        Assert.Equal(nomination.ScopeId, unit.ScopeId);
+        var determined = unit.Determined!;
+        Assert.Equal("authority", Assert.Single(determined.Surfaces).ScopeId);
+        Assert.Equal("r1", Assert.Single(determined.Basis).Rule.RuleId);
     }
 
     [Fact]

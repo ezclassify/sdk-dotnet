@@ -837,8 +837,8 @@ public sealed record GuideNomination
     /// <param name="evidence">Evidence occurrences supporting the nomination.</param>
     /// <param name="proposedAssertions">Assertions the rule would propose if accepted.</param>
     /// <param name="proposedRendered">What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</param>
-    /// <param name="scopeId">The scope id of the unit its answer writes to: the part or unmarked span that holds all of its evidence, else <c>document</c>.</param>
-    /// <param name="covered">Whether the authored marking of its unit already holds what its rule requires.</param>
+    /// <param name="scopeId">The scope id of the unit the finding is about: the part or unmarked span that holds all of its evidence, else <c>document</c>. A nomination whose evidence spans more than one unit belongs to <c>document</c>.</param>
+    /// <param name="covered">Whether the authored marking of the finding's unit already meets what its rule calls for there. A covered finding is not a question; accepting it cites the rule.</param>
     public GuideNomination(string findingId, string origin, RuleReference rule, string ruleName, DocumentPassage passage, IReadOnlyList<ContentEvidenceSpan> evidence, IReadOnlyList<AssertionReference> proposedAssertions, string proposedRendered, string scopeId, bool covered)
     {
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
@@ -877,10 +877,10 @@ public sealed record GuideNomination
     /// <summary>What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</summary>
     public string ProposedRendered { get; }
 
-    /// <summary>The scope id of the unit its answer writes to: the part or unmarked span that holds all of its evidence, else <c>document</c>.</summary>
+    /// <summary>The scope id of the unit the finding is about: the part or unmarked span that holds all of its evidence, else <c>document</c>. A nomination whose evidence spans more than one unit belongs to <c>document</c>.</summary>
     public string ScopeId { get; }
 
-    /// <summary>Whether the authored marking of its unit already holds what its rule requires.</summary>
+    /// <summary>Whether the authored marking of the finding's unit already meets what its rule calls for there. A covered finding is not a question; accepting it cites the rule.</summary>
     public bool Covered { get; }
 
     /// <summary>The rule's reference in its guide, such as an item number.</summary>
@@ -1092,15 +1092,13 @@ public sealed record RenderedSurface
     /// <param name="scopeId">The scope id of the surface.</param>
     /// <param name="label">The surface's display label.</param>
     /// <param name="rendered">The surface rendered in its default view.</param>
-    /// <param name="assertions">The facts this surface writes, in print order.</param>
     /// <param name="valid">Whether the surface stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">What the scheme's rules find wrong with the surface.</param>
-    public RenderedSurface(string scopeId, string label, string rendered, IReadOnlyList<Assertion> assertions, bool valid, IReadOnlyList<ValidationError> errors)
+    public RenderedSurface(string scopeId, string label, string rendered, bool valid, IReadOnlyList<ValidationError> errors)
     {
         ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Label = label ?? throw new ArgumentNullException(nameof(label));
         Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
-        Assertions = assertions ?? throw new ArgumentNullException(nameof(assertions));
         Valid = valid;
         Errors = errors ?? throw new ArgumentNullException(nameof(errors));
     }
@@ -1113,9 +1111,6 @@ public sealed record RenderedSurface
 
     /// <summary>The surface rendered in its default view.</summary>
     public string Rendered { get; }
-
-    /// <summary>The facts this surface writes, in print order.</summary>
-    public IReadOnlyList<Assertion> Assertions { get; }
 
     /// <summary>Whether the surface stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
     public bool Valid { get; }
@@ -1130,12 +1125,10 @@ public sealed record GuideBasis
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="citation">The basis as a marking cites it: the guide's citation, then its word for a rule and the rule's reference when the rule has one.</param>
     /// <param name="rule">The rule the basis came from.</param>
-    /// <param name="statedOn">The scope ids of the surfaces that write the fact recording this basis. Empty when no surface states it.</param>
-    public GuideBasis(string citation, RuleReference rule, IReadOnlyList<string> statedOn)
+    public GuideBasis(string citation, RuleReference rule)
     {
         Citation = citation ?? throw new ArgumentNullException(nameof(citation));
         Rule = rule ?? throw new ArgumentNullException(nameof(rule));
-        StatedOn = statedOn ?? throw new ArgumentNullException(nameof(statedOn));
     }
 
     /// <summary>The basis as a marking cites it: the guide's citation, then its word for a rule and the rule's reference when the rule has one.</summary>
@@ -1143,9 +1136,6 @@ public sealed record GuideBasis
 
     /// <summary>The rule the basis came from.</summary>
     public RuleReference Rule { get; }
-
-    /// <summary>The scope ids of the surfaces that write the fact recording this basis. Empty when no surface states it.</summary>
-    public IReadOnlyList<string> StatedOn { get; }
 }
 
 /// <summary>A computed rule a compilation activated, and the rules that activated it.</summary>
@@ -1297,114 +1287,6 @@ public sealed record GuideCompiledDetail
     public ValidateResult Process { get; }
 }
 
-/// <summary>The range of the submitted text a <see cref="GuideEdit"/> replaces, as UTF-8 byte offsets.</summary>
-public sealed record GuideEditRange
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
-    /// <param name="end">Zero-based exclusive UTF-8 byte offset. Equal to <paramref name="start"/> for an insert.</param>
-    public GuideEditRange(int start, int end)
-    {
-        Start = start;
-        End = end;
-    }
-
-    /// <summary>Zero-based inclusive UTF-8 byte offset.</summary>
-    public int Start { get; }
-
-    /// <summary>Zero-based exclusive UTF-8 byte offset. Equal to <see cref="Start"/> for an insert.</summary>
-    public int End { get; }
-}
-
-/// <summary>
-/// One replacement a host makes in the submitted text so the document states what the accepted guidance requires.
-/// An edit touches only its own scope: two marks on one line are two scopes, and the edit for one never rewrites the other.
-/// </summary>
-public sealed record GuideEdit
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="scopeId">The scope id of the unit or surface this edit writes.</param>
-    /// <param name="target">The range of the submitted text this edit replaces. Null when the scope is not in the submitted text.</param>
-    /// <param name="replaces">What the submitted text holds at <paramref name="target"/>, empty for an insert or a null target.</param>
-    /// <param name="text">The complete replacement, exactly as it is to stand.</param>
-    public GuideEdit(string scopeId, GuideEditRange? target, string replaces, string text)
-    {
-        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
-        Target = target;
-        Replaces = replaces ?? throw new ArgumentNullException(nameof(replaces));
-        Text = text ?? throw new ArgumentNullException(nameof(text));
-    }
-
-    /// <summary>The scope id of the unit or surface this edit writes.</summary>
-    public string ScopeId { get; }
-
-    /// <summary>
-    /// The byte range of the submitted text this edit replaces: the mark for a marked part, an insert point for unmarked text,
-    /// one range for each occurrence of the whole, or an authored record block. A range whose start equals its end inserts.
-    /// Null when the scope is not in the submitted text, because the host holds it elsewhere, such as a field of its own;
-    /// the host then writes <see cref="Text"/> to that place and <see cref="Replaces"/> is empty.
-    /// </summary>
-    public GuideEditRange? Target { get; }
-
-    /// <summary>
-    /// What the submitted text holds at <see cref="Target"/>, empty for an insert or a null target. Apply the edit only while
-    /// the document still holds this text there; when it does not, the assessment is stale and nothing is written until you ask again.
-    /// </summary>
-    public string Replaces { get; }
-
-    /// <summary>The complete replacement, exactly as it is to stand: the scope written as the scheme writes it in its role, including whatever the scheme's layout puts around a part mark. Write it as it is.</summary>
-    public string Text { get; }
-}
-
-/// <summary>A scope the accepted guidance could not be written to safely, and why.</summary>
-public sealed record GuideWriteRefusal
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="scopeId">The scope id of the unit or surface that could not be written safely.</param>
-    /// <param name="errors">Why the scope could not be written.</param>
-    public GuideWriteRefusal(string scopeId, IReadOnlyList<ValidationError> errors)
-    {
-        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
-        Errors = errors ?? throw new ArgumentNullException(nameof(errors));
-    }
-
-    /// <summary>The scope id of the unit or surface that could not be written safely.</summary>
-    public string ScopeId { get; }
-
-    /// <summary>Why the scope could not be written.</summary>
-    public IReadOnlyList<ValidationError> Errors { get; }
-}
-
-/// <summary>
-/// What a host writes to make the document state what the accepted guidance requires. The set is checked as a whole on the
-/// document the edits produce: every part mark reads in full and is valid beside the whole that will stand, the whole covers
-/// every part that will stand, every scope holds the accepted guidance's minimum, the record surfaces the guidance requires are
-/// present and valid, and nothing the author wrote is lost. The only loss allowed is a list in a category that rolls up by
-/// intersection, narrowed to a non-empty subset by accepted guidance. The set never lowers a marking.
-/// </summary>
-public sealed record GuideWriteSet
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="writable">Whether every edit is safe to apply together.</param>
-    /// <param name="edits">The edits to apply. Empty when nothing needs writing, and always empty when not writable.</param>
-    /// <param name="refused">The scopes that could not be written, with the reason for each. Empty when writable.</param>
-    public GuideWriteSet(bool writable, IReadOnlyList<GuideEdit> edits, IReadOnlyList<GuideWriteRefusal> refused)
-    {
-        Writable = writable;
-        Edits = edits ?? throw new ArgumentNullException(nameof(edits));
-        Refused = refused ?? throw new ArgumentNullException(nameof(refused));
-    }
-
-    /// <summary>Whether every edit is safe to apply together. True: apply every edit. False: apply none, because one scope could not be written safely, and show <see cref="Refused"/>.</summary>
-    public bool Writable { get; }
-
-    /// <summary>The edits to apply. Empty when nothing needs writing, and always empty when not writable.</summary>
-    public IReadOnlyList<GuideEdit> Edits { get; }
-
-    /// <summary>The scopes that could not be written, with the reason for each. Empty when writable.</summary>
-    public IReadOnlyList<GuideWriteRefusal> Refused { get; }
-}
-
 /// <summary>Determined and projected compilation for one document unit.</summary>
 public sealed record GuideUnitEvaluation
 {
@@ -1543,8 +1425,7 @@ public sealed record DocumentGuideAssessment
     /// <param name="projectedRequiredWhole">Advisory whole-document requirement including unresolved facts.</param>
     /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</param>
     /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</param>
-    /// <param name="writes">What a host writes to make the document state what the accepted guidance requires. Null when no finding is accepted.</param>
-    public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage, GuideWriteSet? writes)
+    public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage)
     {
         Status = status;
         Guides = guides ?? throw new ArgumentNullException(nameof(guides));
@@ -1558,7 +1439,6 @@ public sealed record DocumentGuideAssessment
         ProjectedRequiredWhole = projectedRequiredWhole;
         DeterminedWholeCoverage = determinedWholeCoverage;
         ProjectedWholeCoverage = projectedWholeCoverage;
-        Writes = writes;
     }
 
     /// <summary>Conservative status of the determined compilation.</summary>
@@ -1596,9 +1476,6 @@ public sealed record DocumentGuideAssessment
 
     /// <summary>Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</summary>
     public CoverageReport? ProjectedWholeCoverage { get; }
-
-    /// <summary>What a host writes to make the document state what the accepted guidance requires. Null when no finding is accepted.</summary>
-    public GuideWriteSet? Writes { get; }
 
     /// <summary>Evidence and unit detail, omitted by the summary profile.</summary>
     public GuideContentEvaluation? Evaluation { get; set; }
