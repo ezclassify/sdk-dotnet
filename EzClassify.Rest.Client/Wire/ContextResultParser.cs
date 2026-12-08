@@ -331,6 +331,7 @@ internal static class ContextResultParser
         var unmarked = new List<UnmarkedSpan>();
         foreach (var u in RequiredArray(root, "unmarkedSpans"))
             unmarked.Add(new UnmarkedSpan(
+                scopeId: JsonRead.RequiredString(u, "scopeId"),
                 start: JsonRead.RequiredInt(u, "start"),
                 end: JsonRead.RequiredInt(u, "end"),
                 offsetEncoding: JsonRead.RequiredString(u, "offsetEncoding"))
@@ -1026,7 +1027,8 @@ internal static class ContextResultParser
         determinedRequiredWhole: el.TryGetProperty("determinedRequiredWhole", out var determined) && determined.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(determined) : null,
         projectedRequiredWhole: el.TryGetProperty("projectedRequiredWhole", out var projected) && projected.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(projected) : null,
         determinedWholeCoverage: el.TryGetProperty("determinedWholeCoverage", out var dc) ? ReadCoverageReport(dc) : null,
-        projectedWholeCoverage: el.TryGetProperty("projectedWholeCoverage", out var pc) ? ReadCoverageReport(pc) : null)
+        projectedWholeCoverage: el.TryGetProperty("projectedWholeCoverage", out var pc) ? ReadCoverageReport(pc) : null,
+        proposedWhole: el.TryGetProperty("proposedWhole", out var pw) && pw.ValueKind == JsonValueKind.Object ? ParseProposedWholeMarkingElement(pw) : null)
     {
         Evaluation = el.TryGetProperty("evaluation", out var evaluation) && evaluation.ValueKind == JsonValueKind.Object ? ParseGuideContentEvaluationElement(evaluation) : null,
     };
@@ -1056,7 +1058,9 @@ internal static class ContextResultParser
         passage: ParseDocumentPassageElement(JsonRead.RequiredProperty(el, "passage")),
         evidence: JsonRead.RequiredList(el, "evidence", ParseContentEvidenceSpanElement),
         proposedAssertions: JsonRead.RequiredList(el, "proposedAssertions", ParseAssertionReferenceElement),
-        proposedRendered: JsonRead.RequiredString(el, "proposedRendered"))
+        proposedRendered: JsonRead.RequiredString(el, "proposedRendered"),
+        scopeId: JsonRead.RequiredString(el, "scopeId"),
+        covered: JsonRead.RequiredBool(el, "covered"))
     {
         Reference = JsonRead.OptionalString(el, "reference"),
         Description = JsonRead.OptionalString(el, "description"),
@@ -1139,9 +1143,20 @@ internal static class ContextResultParser
         start: JsonRead.RequiredInt(el, "start"),
         end: JsonRead.RequiredInt(el, "end"),
         offsetEncoding: JsonRead.RequiredString(el, "offsetEncoding"),
-        findingIds: JsonRead.StrictStringList(el, "findingIds"),
         determined: el.TryGetProperty("determined", out var d) && d.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(d) : null,
-        projected: el.TryGetProperty("projected", out var p) && p.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(p) : null);
+        projected: el.TryGetProperty("projected", out var p) && p.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(p) : null,
+        proposed: el.TryGetProperty("proposed", out var pr) && pr.ValueKind == JsonValueKind.Object ? ParseProposedMarkingElement(pr) : null);
+
+    private static ProposedMarking ParseProposedMarkingElement(JsonElement el) => new(
+        status: new ProposalStatus(JsonRead.RequiredString(el, "status")),
+        rendered: JsonRead.RequiredString(el, "rendered"),
+        errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError));
+
+    private static ProposedWholeMarking ParseProposedWholeMarkingElement(JsonElement el) => new(
+        status: new ProposalStatus(JsonRead.RequiredString(el, "status")),
+        rendered: JsonRead.RequiredString(el, "rendered"),
+        errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError),
+        surfaces: JsonRead.RequiredList(el, "surfaces", ParseRenderedSurfaceElement));
 
     private static GuideCompiledResult ParseGuideCompiledResultElement(JsonElement el) => new(
         assertions: JsonRead.RequiredList(el, "assertions", ResultParser.ReadAssertion),
@@ -1170,6 +1185,7 @@ internal static class ContextResultParser
             scopeId: JsonRead.RequiredString(el, "scopeId"),
             label: JsonRead.RequiredString(el, "label"),
             rendered: JsonRead.RequiredString(el, "rendered"),
+            assertions: JsonRead.RequiredList(el, "assertions", ResultParser.ReadAssertion),
             valid: JsonRead.RequiredBool(el, "valid"),
             errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError));
     }
@@ -1179,7 +1195,8 @@ internal static class ContextResultParser
         JsonRead.RequireObject(el, "guide basis");
         return new GuideBasis(
             citation: JsonRead.RequiredString(el, "citation"),
-            rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")));
+            rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")),
+            statedOn: JsonRead.StrictStringList(el, "statedOn"));
     }
 
     private static GuideComputedRule ParseGuideComputedRuleElement(JsonElement el)

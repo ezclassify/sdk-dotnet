@@ -39,8 +39,8 @@ public class DocumentDecisionTests
 
     private const string Result = """
         { "rendered": "SENSITIVE", "assertions": [ { "categoryId": "level", "conceptId": "SENSITIVE" } ],
-          "surfaces": [ { "scopeId": "authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "valid": true, "errors": [] } ],
-          "basis": [ { "citation": "Notional Guide, item 4.2", "rule": { "artifact": {"kind":"guide","id":"g1","version":"1.0.0"}, "ruleId": "r1", "ruleDigest": "sha256:rule" } } ] }
+          "surfaces": [ { "scopeId": "authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "assertions": [ { "categoryId": "source", "conceptId": "derived_from", "confidence": "certain", "source": "parse" } ], "valid": true, "errors": [] } ],
+          "basis": [ { "citation": "Notional Guide, item 4.2", "rule": { "artifact": {"kind":"guide","id":"g1","version":"1.0.0"}, "ruleId": "r1", "ruleDigest": "sha256:rule" }, "statedOn": [ "authority" ] } ] }
         """;
 
     private static string Envelope(string result) =>
@@ -118,6 +118,8 @@ public class DocumentDecisionTests
             Assert.Equal("SENSITIVE", record.Result!.Rendered);
             Assert.Equal("Authority: J. Rivera", Assert.Single(record.Result.Surfaces).Rendered);
             Assert.Equal("Notional Guide, item 4.2", Assert.Single(record.Result.Basis).Citation);
+            Assert.Equal("derived_from", Assert.Single(Assert.Single(record.Result.Surfaces).Assertions).ConceptId);
+            Assert.Equal("authority", Assert.Single(Assert.Single(record.Result.Basis).StatedOn));
             Assert.Equal(AuditVerdict.Mixed, envelope.Result.Report.OverallVerdict);
         }
     }

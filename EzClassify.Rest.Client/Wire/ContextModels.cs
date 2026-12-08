@@ -878,15 +878,20 @@ public sealed record MarkingValidation
 public sealed record UnmarkedSpan
 {
     /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="scopeId"><c>unmarked-</c> followed by the span's one-based position among the unmarked spans. Guide results for the span carry the same id.</param>
     /// <param name="start">Zero-based inclusive offset in the accepted document.</param>
     /// <param name="end">Zero-based exclusive offset in the accepted document.</param>
     /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
-    public UnmarkedSpan(int start, int end, string offsetEncoding)
+    public UnmarkedSpan(string scopeId, int start, int end, string offsetEncoding)
     {
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Start = start;
         End = end;
         OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
     }
+
+    /// <summary><c>unmarked-</c> followed by the span's one-based position among the unmarked spans. Guide results for the span carry the same id.</summary>
+    public string ScopeId { get; }
 
     /// <summary>Zero-based inclusive offset in the accepted document.</summary>
     public int Start { get; }

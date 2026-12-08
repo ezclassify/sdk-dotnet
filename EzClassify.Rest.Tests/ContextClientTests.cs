@@ -2147,7 +2147,7 @@ public class ContextClientTests
                                                "appliedFixes": [ { "ruleId": "_recognition_case", "action": "reorder", "message": "Read s as S (case)." } ],
                                                "rendered": "S" } } ],
                   "wholeCoversParts": { "covered": true, "missing": [], "missingLabels": [], "excess": [], "excessLabels": [], "rendered": "RS/SO" },
-                  "unmarkedSpans": [ { "start": 20, "end": 25, "offsetEncoding":"utf-8-bytes" } ],
+                  "unmarkedSpans": [ { "scopeId": "unmarked-1", "start": 20, "end": 25, "offsetEncoding":"utf-8-bytes" } ],
                   "proceduralFlags": ["unmarked-content"], "overallVerdict": "mixed", "vocabulary":null,
                   "documentDigest":"sha256:doc", "guideAssessment":null,"markingRequirements":{"whole":false,"part":false}, "limitations":[] } }
                 """),

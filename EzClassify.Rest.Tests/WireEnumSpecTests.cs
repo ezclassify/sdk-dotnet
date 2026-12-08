@@ -34,6 +34,7 @@ public class WireEnumSpecTests
         [typeof(GuideCompilationStatus)] = "GuideCompilationStatus",
         [typeof(GuideFactKind)] = "GuideFactKind",
         [typeof(GuideFindingDecision)] = "GuideFindingDecision",
+        [typeof(ProposalStatus)] = "ProposalStatus",
         [typeof(RecognitionCorrectionReason)] = "RecognitionCorrectionReason",
         [typeof(RecognitionLimit)] = "RecognitionLimit",
         [typeof(RecognitionStatus)] = "RecognitionStatus",
