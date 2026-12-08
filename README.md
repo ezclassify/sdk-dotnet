@@ -207,6 +207,8 @@ Every call on the view sends the key as `?scheme=`, including the label presets 
 
 When the guides in a Context match a paragraph, each match is a `GuideNomination` in `GuideAssessment.Evaluation.Nominations`, with the rule's name, reference, text and duration, the `Passage` it was found in, and `ProposedRendered`. `GuideAssessment.Guides` lists each guide the audit searched. Show the author the guide's name, the rule's reference and the passage, and let them answer.
 
+`GuideAssessment.Writes` is what to write into the document once findings are accepted, and it is null while none is. When `Writable` is true, every entry of `Edits` is safe to apply together. Each edit carries the `ScopeId` it writes, the byte `Target` range of the text you submitted, what the document held there (`Replaces`), and the complete replacement (`Text`), which you write exactly as it stands. A `Target` whose `Start` equals its `End` inserts, and a null `Target` means the scope is not in the submitted text, so you write `Text` to wherever your application holds it. Apply an edit only while the document still holds `Replaces` at `Target`; when it does not, the audit is stale, so ask again and write nothing. When `Writable` is false, apply none of the edits: `Refused` names each scope that could not be written safely and why. The set never lowers a marking.
+
 `Document.DecideAsync` records one person's answer and returns the audit of the document that answer leads to:
 
 ```csharp

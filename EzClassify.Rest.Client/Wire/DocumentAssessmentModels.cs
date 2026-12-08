@@ -299,130 +299,6 @@ public readonly struct GuideCompilationStatus : IEquatable<GuideCompilationStatu
     GuideCompilationStatus IWireToken<GuideCompilationStatus>.FromToken(string value) => new(value);
 }
 
-/// <summary>What writing the accepted guidance does to one marking.</summary>
-[JsonConverter(typeof(WireTokenJsonConverter<ProposalStatus>))]
-public readonly struct ProposalStatus : IEquatable<ProposalStatus>, IWireToken<ProposalStatus>
-{
-    private const string UnchangedValue = "unchanged";
-    private const string RaisedValue = "raised";
-    private const string NeedsReviewValue = "needs-review";
-    private const string NotCombinedValue = "not-combined";
-
-    private readonly string? _value;
-
-    /// <summary>Wraps a wire token, whether or not this SDK declares it.</summary>
-    /// <param name="value">The token exactly as it travels on the wire.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    public ProposalStatus(string value) => _value = value ?? throw new ArgumentNullException(nameof(value));
-
-    /// <summary>The authored marking already covers the minimum, so there is nothing to write.</summary>
-    public static ProposalStatus Unchanged { get; } = new(UnchangedValue);
-
-    /// <summary>The proposed marking stands and covers the minimum. The only status a host writes.</summary>
-    public static ProposalStatus Raised { get; } = new(RaisedValue);
-
-    /// <summary>The rollup does not stand, does not cover the minimum, or leaves out something the author wrote. A host does not write it.</summary>
-    public static ProposalStatus NeedsReview { get; } = new(NeedsReviewValue);
-
-    /// <summary>The authored marking could not be read in full, so nothing was combined. A host does not write it.</summary>
-    public static ProposalStatus NotCombined { get; } = new(NotCombinedValue);
-
-    /// <summary>Whether this version of the SDK declares the token. False for a value a newer server sent.</summary>
-    public bool IsKnown => _value is UnchangedValue or RaisedValue or NeedsReviewValue or NotCombinedValue;
-
-    /// <summary>Decode a token a caller supplies; only a declared proposal status is accepted.</summary>
-    /// <param name="value">The wire token.</param>
-    /// <returns>The declared value.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="value"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="value"/> is not a proposal status this SDK declares.</exception>
-    public static ProposalStatus Parse(string value) => WireToken.Parse<ProposalStatus>(value, "proposal status");
-
-    /// <summary>Decode a token a caller supplies without throwing; only a declared proposal status is accepted.</summary>
-    /// <param name="value">The wire token.</param>
-    /// <param name="result">The declared value, or <c>default</c> when the token is not declared.</param>
-    /// <returns>True when <paramref name="value"/> is a declared token.</returns>
-    public static bool TryParse(string? value, out ProposalStatus result) => WireToken.TryParse(value, out result);
-
-    /// <summary>The wire token, exactly as it was received or constructed.</summary>
-    /// <exception cref="InvalidOperationException">The value is <c>default(ProposalStatus)</c>, which carries no token.</exception>
-    public string ToWire() => WireToken.Require(_value, nameof(ProposalStatus));
-
-    /// <summary>The wire token; empty for <c>default(ProposalStatus)</c>.</summary>
-    public override string ToString() => _value ?? string.Empty;
-
-    /// <summary>Ordinal comparison of the wire tokens.</summary>
-    public bool Equals(ProposalStatus other) => string.Equals(_value, other._value, StringComparison.Ordinal);
-
-    /// <inheritdoc />
-    public override bool Equals(object? obj) => obj is ProposalStatus other && Equals(other);
-
-    /// <inheritdoc />
-    public override int GetHashCode() => WireToken.Hash(_value);
-
-    /// <summary>Ordinal comparison of the wire tokens.</summary>
-    public static bool operator ==(ProposalStatus left, ProposalStatus right) => left.Equals(right);
-
-    /// <summary>Ordinal comparison of the wire tokens.</summary>
-    public static bool operator !=(ProposalStatus left, ProposalStatus right) => !left.Equals(right);
-
-    string? IWireToken<ProposalStatus>.Token => _value;
-
-    ProposalStatus IWireToken<ProposalStatus>.FromToken(string value) => new(value);
-}
-
-/// <summary>The authored marking of one unit raised to cover what the accepted guidance requires.</summary>
-public sealed record ProposedMarking
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="status">What writing the guidance does to the marking.</param>
-    /// <param name="rendered">The marking to write, in the role the unit has, part or whole. Empty unless the status is <c>raised</c> or <c>needs-review</c>.</param>
-    /// <param name="errors">The errors that stand against it. Empty when the status is <c>raised</c> or <c>unchanged</c>.</param>
-    public ProposedMarking(ProposalStatus status, string rendered, IReadOnlyList<ValidationError> errors)
-    {
-        Status = status;
-        Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
-        Errors = errors ?? throw new ArgumentNullException(nameof(errors));
-    }
-
-    /// <summary>What writing the guidance does to the marking.</summary>
-    public ProposalStatus Status { get; }
-
-    /// <summary>The marking to write, in the role the unit has, part or whole. Empty unless the status is <c>raised</c> or <c>needs-review</c>.</summary>
-    public string Rendered { get; }
-
-    /// <summary>The errors that stand against it. Empty when the status is <c>raised</c> or <c>unchanged</c>.</summary>
-    public IReadOnlyList<ValidationError> Errors { get; }
-}
-
-/// <summary>The proposal for the whole marking, with every other surface written from the proposed facts and the guidance's record.</summary>
-public sealed record ProposedWholeMarking
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="status">What writing the guidance does to the marking.</param>
-    /// <param name="rendered">The marking to write. Empty unless the status is <c>raised</c> or <c>needs-review</c>.</param>
-    /// <param name="errors">The errors that stand against it. Empty when the status is <c>raised</c> or <c>unchanged</c>.</param>
-    /// <param name="surfaces">Each other surface of the proposed whole, as <c>GuideCompiledResult.Surfaces</c> defines them.</param>
-    public ProposedWholeMarking(ProposalStatus status, string rendered, IReadOnlyList<ValidationError> errors, IReadOnlyList<RenderedSurface> surfaces)
-    {
-        Status = status;
-        Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
-        Errors = errors ?? throw new ArgumentNullException(nameof(errors));
-        Surfaces = surfaces ?? throw new ArgumentNullException(nameof(surfaces));
-    }
-
-    /// <summary>What writing the guidance does to the marking.</summary>
-    public ProposalStatus Status { get; }
-
-    /// <summary>The marking to write. Empty unless the status is <c>raised</c> or <c>needs-review</c>.</summary>
-    public string Rendered { get; }
-
-    /// <summary>The errors that stand against it. Empty when the status is <c>raised</c> or <c>unchanged</c>.</summary>
-    public IReadOnlyList<ValidationError> Errors { get; }
-
-    /// <summary>Each other surface of the proposed whole, as <c>GuideCompiledResult.Surfaces</c> defines them.</summary>
-    public IReadOnlyList<RenderedSurface> Surfaces { get; }
-}
-
 /// <summary>How a proposed analyst decision entered the workflow.</summary>
 [JsonConverter(typeof(WireTokenJsonConverter<DecisionProposalOrigin>))]
 public readonly struct DecisionProposalOrigin : IEquatable<DecisionProposalOrigin>, IWireToken<DecisionProposalOrigin>
@@ -1421,6 +1297,114 @@ public sealed record GuideCompiledDetail
     public ValidateResult Process { get; }
 }
 
+/// <summary>The range of the submitted text a <see cref="GuideEdit"/> replaces, as UTF-8 byte offsets.</summary>
+public sealed record GuideEditRange
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
+    /// <param name="end">Zero-based exclusive UTF-8 byte offset. Equal to <paramref name="start"/> for an insert.</param>
+    public GuideEditRange(int start, int end)
+    {
+        Start = start;
+        End = end;
+    }
+
+    /// <summary>Zero-based inclusive UTF-8 byte offset.</summary>
+    public int Start { get; }
+
+    /// <summary>Zero-based exclusive UTF-8 byte offset. Equal to <see cref="Start"/> for an insert.</summary>
+    public int End { get; }
+}
+
+/// <summary>
+/// One replacement a host makes in the submitted text so the document states what the accepted guidance requires.
+/// An edit touches only its own scope: two marks on one line are two scopes, and the edit for one never rewrites the other.
+/// </summary>
+public sealed record GuideEdit
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="scopeId">The scope id of the unit or surface this edit writes.</param>
+    /// <param name="target">The range of the submitted text this edit replaces. Null when the scope is not in the submitted text.</param>
+    /// <param name="replaces">What the submitted text holds at <paramref name="target"/>, empty for an insert or a null target.</param>
+    /// <param name="text">The complete replacement, exactly as it is to stand.</param>
+    public GuideEdit(string scopeId, GuideEditRange? target, string replaces, string text)
+    {
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
+        Target = target;
+        Replaces = replaces ?? throw new ArgumentNullException(nameof(replaces));
+        Text = text ?? throw new ArgumentNullException(nameof(text));
+    }
+
+    /// <summary>The scope id of the unit or surface this edit writes.</summary>
+    public string ScopeId { get; }
+
+    /// <summary>
+    /// The byte range of the submitted text this edit replaces: the mark for a marked part, an insert point for unmarked text,
+    /// one range for each occurrence of the whole, or an authored record block. A range whose start equals its end inserts.
+    /// Null when the scope is not in the submitted text, because the host holds it elsewhere, such as a field of its own;
+    /// the host then writes <see cref="Text"/> to that place and <see cref="Replaces"/> is empty.
+    /// </summary>
+    public GuideEditRange? Target { get; }
+
+    /// <summary>
+    /// What the submitted text holds at <see cref="Target"/>, empty for an insert or a null target. Apply the edit only while
+    /// the document still holds this text there; when it does not, the assessment is stale and nothing is written until you ask again.
+    /// </summary>
+    public string Replaces { get; }
+
+    /// <summary>The complete replacement, exactly as it is to stand: the scope written as the scheme writes it in its role, including whatever the scheme's layout puts around a part mark. Write it as it is.</summary>
+    public string Text { get; }
+}
+
+/// <summary>A scope the accepted guidance could not be written to safely, and why.</summary>
+public sealed record GuideWriteRefusal
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="scopeId">The scope id of the unit or surface that could not be written safely.</param>
+    /// <param name="errors">Why the scope could not be written.</param>
+    public GuideWriteRefusal(string scopeId, IReadOnlyList<ValidationError> errors)
+    {
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
+        Errors = errors ?? throw new ArgumentNullException(nameof(errors));
+    }
+
+    /// <summary>The scope id of the unit or surface that could not be written safely.</summary>
+    public string ScopeId { get; }
+
+    /// <summary>Why the scope could not be written.</summary>
+    public IReadOnlyList<ValidationError> Errors { get; }
+}
+
+/// <summary>
+/// What a host writes to make the document state what the accepted guidance requires. The set is checked as a whole on the
+/// document the edits produce: every part mark reads in full and is valid beside the whole that will stand, the whole covers
+/// every part that will stand, every scope holds the accepted guidance's minimum, the record surfaces the guidance requires are
+/// present and valid, and nothing the author wrote is lost. The only loss allowed is a list in a category that rolls up by
+/// intersection, narrowed to a non-empty subset by accepted guidance. The set never lowers a marking.
+/// </summary>
+public sealed record GuideWriteSet
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="writable">Whether every edit is safe to apply together.</param>
+    /// <param name="edits">The edits to apply. Empty when nothing needs writing, and always empty when not writable.</param>
+    /// <param name="refused">The scopes that could not be written, with the reason for each. Empty when writable.</param>
+    public GuideWriteSet(bool writable, IReadOnlyList<GuideEdit> edits, IReadOnlyList<GuideWriteRefusal> refused)
+    {
+        Writable = writable;
+        Edits = edits ?? throw new ArgumentNullException(nameof(edits));
+        Refused = refused ?? throw new ArgumentNullException(nameof(refused));
+    }
+
+    /// <summary>Whether every edit is safe to apply together. True: apply every edit. False: apply none, because one scope could not be written safely, and show <see cref="Refused"/>.</summary>
+    public bool Writable { get; }
+
+    /// <summary>The edits to apply. Empty when nothing needs writing, and always empty when not writable.</summary>
+    public IReadOnlyList<GuideEdit> Edits { get; }
+
+    /// <summary>The scopes that could not be written, with the reason for each. Empty when writable.</summary>
+    public IReadOnlyList<GuideWriteRefusal> Refused { get; }
+}
+
 /// <summary>Determined and projected compilation for one document unit.</summary>
 public sealed record GuideUnitEvaluation
 {
@@ -1431,8 +1415,7 @@ public sealed record GuideUnitEvaluation
     /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
     /// <param name="determined">Compilation over accepted findings and manual selections.</param>
     /// <param name="projected">Advisory compilation additionally assuming unresolved nominations.</param>
-    /// <param name="proposed">The unit's authored marking raised to cover <paramref name="determined"/>. Null when <paramref name="determined"/> is null.</param>
-    public GuideUnitEvaluation(string scopeId, int start, int end, string offsetEncoding, GuideCompiledResult? determined, GuideCompiledResult? projected, ProposedMarking? proposed)
+    public GuideUnitEvaluation(string scopeId, int start, int end, string offsetEncoding, GuideCompiledResult? determined, GuideCompiledResult? projected)
     {
         ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Start = start;
@@ -1440,7 +1423,6 @@ public sealed record GuideUnitEvaluation
         OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
         Determined = determined;
         Projected = projected;
-        Proposed = proposed;
     }
 
     /// <summary>Opaque stable scope identifier.</summary>
@@ -1460,9 +1442,6 @@ public sealed record GuideUnitEvaluation
 
     /// <summary>Advisory compilation additionally assuming unresolved nominations.</summary>
     public GuideCompiledResult? Projected { get; }
-
-    /// <summary>The unit's authored marking raised to cover <see cref="Determined"/>. Null when <see cref="Determined"/> is null.</summary>
-    public ProposedMarking? Proposed { get; }
 }
 
 /// <summary>Complete evidence and compilation result for document guide evaluation.</summary>
@@ -1564,8 +1543,8 @@ public sealed record DocumentGuideAssessment
     /// <param name="projectedRequiredWhole">Advisory whole-document requirement including unresolved facts.</param>
     /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</param>
     /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</param>
-    /// <param name="proposedWhole">The authored whole raised to cover <paramref name="determinedRequiredWhole"/> and every part as proposed. Null when nothing is determined, and for a scheme that declares no whole.</param>
-    public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage, ProposedWholeMarking? proposedWhole)
+    /// <param name="writes">What a host writes to make the document state what the accepted guidance requires. Null when no finding is accepted.</param>
+    public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage, GuideWriteSet? writes)
     {
         Status = status;
         Guides = guides ?? throw new ArgumentNullException(nameof(guides));
@@ -1579,7 +1558,7 @@ public sealed record DocumentGuideAssessment
         ProjectedRequiredWhole = projectedRequiredWhole;
         DeterminedWholeCoverage = determinedWholeCoverage;
         ProjectedWholeCoverage = projectedWholeCoverage;
-        ProposedWhole = proposedWhole;
+        Writes = writes;
     }
 
     /// <summary>Conservative status of the determined compilation.</summary>
@@ -1618,8 +1597,8 @@ public sealed record DocumentGuideAssessment
     /// <summary>Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</summary>
     public CoverageReport? ProjectedWholeCoverage { get; }
 
-    /// <summary>The authored whole raised to cover <see cref="DeterminedRequiredWhole"/> and every part as proposed. Null when nothing is determined, and for a scheme that declares no whole.</summary>
-    public ProposedWholeMarking? ProposedWhole { get; }
+    /// <summary>What a host writes to make the document state what the accepted guidance requires. Null when no finding is accepted.</summary>
+    public GuideWriteSet? Writes { get; }
 
     /// <summary>Evidence and unit detail, omitted by the summary profile.</summary>
     public GuideContentEvaluation? Evaluation { get; set; }
