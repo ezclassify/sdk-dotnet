@@ -208,6 +208,11 @@ public sealed class EzClassifyClient : IDisposable
     // supply their own HttpClient, including through IHttpClientFactory, own
     // this setting themselves. netstandard2.0 has no SocketsHttpHandler, so
     // that target keeps the platform default.
+    //
+    // The owned transport never follows a redirect. A 307 or 308 repeats the
+    // request and its body, which would send a recorded guide decision twice,
+    // and the client talks to one configured address. The redirect comes back
+    // as the answer and surfaces as an EzClassifyClientException.
     private static HttpClient CreateOwnedHttpClient(string baseUrl, RestClientCredentials credentials)
     {
         var baseAddress = BaseAddressOf(baseUrl);
@@ -215,10 +220,11 @@ public sealed class EzClassifyClient : IDisposable
         var handler = new System.Net.Http.SocketsHttpHandler
         {
             PooledConnectionLifetime = TimeSpan.FromMinutes(2),
+            AllowAutoRedirect = false,
         };
         return new HttpClient(handler) { BaseAddress = baseAddress, Timeout = DefaultRequestTimeout };
 #else
-        var handler = new HttpClientHandler();
+        var handler = new HttpClientHandler { AllowAutoRedirect = false };
         return new HttpClient(handler) { BaseAddress = baseAddress, Timeout = DefaultRequestTimeout };
 #endif
     }
@@ -253,7 +259,11 @@ public sealed class EzClassifyClient : IDisposable
 
     /// <summary>
     /// Create a client using a supplied <see cref="HttpClient"/>. The caller is
-    /// responsible for the lifetime of <paramref name="httpClient"/>. Its
+    /// responsible for the lifetime of <paramref name="httpClient"/>. It is used
+    /// as given: the client it creates for a base URL refuses redirects, but a
+    /// supplied handler that follows a 307 or 308 repeats the request and its
+    /// body, which can send a recorded guide decision twice, so configure it
+    /// not to follow redirects. Its
     /// <see cref="HttpClient.Timeout"/> is read now and bounds every request;
     /// an infinite one gets the default 100 seconds.
     /// </summary>
@@ -1127,6 +1137,8 @@ public sealed class EzClassifyClientException : Exception
         // most an excerpt of whatever the server echoed back.
         var summary = (code, detail) switch
         {
+            _ when statusCode >= 300 && statusCode < 400 =>
+                "the runtime answered with a redirect, which the client does not follow; use its final address as the base URL",
             (not null, not null) => $"{code}: {detail}",
             (not null, null) => code,
             (null, not null) => detail,
