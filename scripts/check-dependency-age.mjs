@@ -25,33 +25,43 @@
  *
  * The gate judges what a change brings into the tree. No NuGet lockfile is
  * committed, so the base is what the repository does commit: the central
- * package versions (`Directory.Packages.props`) and the pinned tool manifests,
- * read at the merge base of HEAD and the base ref (`--base-ref`). A package
- * inside the window that the base already pins at the same version is not
- * entering in this change and is admitted without a query. nuget.org never
- * serves different bytes for an id and version, so the version identifies the
- * content. A transitive package has no base entry and is judged by the window
- * alone.
+ * package versions (`Directory.Packages.props`) for restored packages and each
+ * pinned tool manifest for its tools, read from git at the base commit. A
+ * package is only ever compared with the evidence file of its own source. The
+ * base records no checksum, and every package comes from nuget.org, which never
+ * serves different bytes for an id and version, so an id and version identify
+ * an artifact. A package inside the window that the base already pins at the
+ * same version is not entering in this change and is admitted without a query.
+ * A transitive package has no base entry and is judged by the window alone.
  *
- * A package inside the window is otherwise admitted when it is a security fix
- * for the version it replaces: the versions the base pins for that id which this
- * restore no longer resolves. OSV is asked about those versions and the new one,
- * and the new version is admitted when the old ones have at least one advisory
- * between them and the new one has none. Withdrawn advisories are ignored. A new
- * package, an unreadable base, a missing base ref or an advisory source that
- * cannot answer leaves the package refused. OSV is asked only about packages
- * inside the window.
+ * A package inside the window is otherwise admitted only on affirmative
+ * evidence that it is a security fix for the versions it replaces: the versions
+ * the base pins for that id which this source no longer resolves. All must hold:
+ * the candidate and the replaced versions are valid NuGet versions; OSV holds at
+ * least one active advisory that names this package and contains a replaced
+ * version (a record without `affected` is completed from `/v1/vulns/{id}` and
+ * validated like a query record; withdrawn ones are dropped); for every such
+ * advisory, the `fixed` event that closes the interval containing the replaced
+ * version exists and sits at or below the candidate, an open interval or one
+ * closed by `last_affected` or `limit` is no evidence, and the candidate lies
+ * outside every range and `versions` list of every entry for the package; no
+ * range is unevaluable (any type but SEMVER and ECOSYSTEM, an unparseable
+ * event, no `introduced`); and OSV holds no active advisory for the candidate.
+ * Versions are ordered by NuGet's own rules (`nuget-version.mjs`). A new
+ * package, an unreadable base, a missing base or an advisory source that cannot
+ * answer, or answers a shape other than the documented one, leaves the package
+ * refused. OSV is asked only about packages inside the window. Each admission
+ * prints the advisory ids with the fixed version that covers the candidate.
  *
- * With no base ref given, the gate finds its base from the GitHub Actions
- * environment. A pull request run fetches the tip of the branch
- * `GITHUB_BASE_REF` names; a push run takes `before` from the event file at
- * `GITHUB_EVENT_PATH` (an all-zero sha, a new branch, names no base) and
- * fetches that commit when the checkout lacks it. Each fetch is `git fetch
- * --no-tags --depth=1 origin` for that one ref or commit. A shallow clone
- * cannot compute a merge base, so a discovered base is compared as its own tip.
- * A given base ref keeps the merge base and falls back to the ref's tip when
- * history cannot produce one. A base that cannot be found admits nothing, and
- * the gate says so in one line.
+ * With no base ref given, the gate takes its base from the GitHub Actions event
+ * file at `GITHUB_EVENT_PATH`: `pull_request.base.sha` for a pull request,
+ * `before` for a push (an all-zero sha, a new branch, names no base). That exact
+ * commit is compared, never a moving branch tip. When the checkout lacks it, it
+ * is fetched alone with `git fetch --no-tags --depth=1 origin <sha>`; a commit
+ * that still cannot be read is no base. A shallow clone cannot compute a merge
+ * base, so a discovered base is compared as itself. A given base ref keeps the
+ * merge base and falls back to the ref's tip when history cannot produce one. A
+ * base that cannot be found admits nothing, and the gate says so in one line.
  *
  * Fails closed: a registry that cannot be read, a version with no publish time
  * (nuget.org gives an unlisted version none), or an unexpected restore graph is
@@ -81,6 +91,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareNuGetVersions, parseNuGetVersion } from './nuget-version.mjs';
 
 /**
  * Default quarantine window. A week is long enough that a malicious release has
@@ -135,6 +146,9 @@ const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SOLUTION = 'EzClassify.sln';
 
 const DEFAULT_TOOL_MANIFESTS = ['docs/.config/dotnet-tools.json'];
+
+/** The source name of packages the restore graphs resolved; a tool's source is its manifest path. */
+const RESTORE = 'restore';
 
 const DEFAULT_CENTRAL_PACKAGES = 'Directory.Packages.props';
 
@@ -301,7 +315,7 @@ function collectRestoredPackages(assetsPaths) {
                 });
                 continue;
             }
-            addPackage(packages, { id, version, where });
+            addPackage(packages, { id, version, where, source: RESTORE });
         }
     }
     return { packages, refused, projectReferences };
@@ -318,7 +332,7 @@ function collectTools(manifestPaths, packages) {
                 throw new Error(`${where} pins no version for the tool ${id}.`);
             }
             tools += 1;
-            addPackage(packages, { id, version: tool.version, where });
+            addPackage(packages, { id, version: tool.version, where, source: path });
         }
     }
     return tools;
@@ -326,7 +340,9 @@ function collectTools(manifestPaths, packages) {
 
 function addPackage(packages, entry) {
     const key = `${entry.id.toLowerCase()}@${entry.version.toLowerCase()}`;
-    if (!packages.has(key)) packages.set(key, entry);
+    const known = packages.get(key);
+    if (known === undefined) packages.set(key, { ...entry, sources: new Set([entry.source]) });
+    else known.sources.add(entry.source);
 }
 
 /**
@@ -385,13 +401,18 @@ async function fetchPublishTime(registration, entry, deadline) {
 }
 
 /**
- * Ids of the advisories OSV records against one exact version, withdrawn ones
- * left out. An answer that is not the documented shape throws, so a broken
- * source can never read as "no advisories".
+ * Read one OSV advisory list: the records OSV holds against one exact version,
+ * withdrawn ones left out. The answer is validated as the documented envelope,
+ * and anything else (a wrong shape, a malformed continuation token, more pages
+ * than `MAX_ADVISORY_PAGES`) throws, so a broken or partial source can never read
+ * as "no advisories". A record with no `affected` list is replaced by its
+ * `GET /v1/vulns/{id}` record when `complete` is set; that record needs the
+ * requested id, an `affected` list and its own withdrawal status.
  */
-async function fetchAdvisoryIds(advisoryApi, entry, version, deadline) {
+async function fetchAdvisories(advisoryApi, entry, version, deadline, complete) {
     const what = `advisories for ${entry.id}@${version}`;
-    const ids = new Set();
+    const malformed = (detail) => new Error(`${advisoryApi} sent a malformed answer for ${what}: ${detail}`);
+    const records = [];
     let pageToken;
     for (let page = 0; page < MAX_ADVISORY_PAGES; page += 1) {
         const document = await fetchJson(`${advisoryApi}/v1/query`, what, deadline, {
@@ -399,20 +420,185 @@ async function fetchAdvisoryIds(advisoryApi, entry, version, deadline) {
             package: { name: entry.id, ecosystem: OSV_ECOSYSTEM },
             ...(pageToken === undefined ? {} : { page_token: pageToken }),
         });
-        const vulns = document?.vulns ?? [];
-        if (document === null || typeof document !== 'object' || !Array.isArray(vulns)) {
-            throw new Error(`${advisoryApi} sent a malformed answer for ${what}`);
-        }
-        for (const vuln of vulns) {
-            if (typeof vuln?.id !== 'string') {
-                throw new Error(`${advisoryApi} sent an advisory without an id for ${what}`);
+        if (!isPlainObject(document)) throw malformed('the body is not an object');
+        if (document.vulns !== undefined && !Array.isArray(document.vulns)) throw malformed('vulns is not an array');
+        for (const vuln of document.vulns ?? []) {
+            if (!isPlainObject(vuln) || typeof vuln.id !== 'string' || vuln.id === '') {
+                throw malformed('an advisory has no string id');
             }
-            if (vuln.withdrawn === undefined) ids.add(vuln.id);
+            records.push(vuln);
         }
-        pageToken = document.next_page_token;
-        if (typeof pageToken !== 'string' || pageToken === '') return ids;
+        const token = document.next_page_token;
+        if (token === undefined) {
+            const active = [];
+            for (const record of records) {
+                if (isWithdrawn(record, malformed)) continue;
+                validateAffected(record, malformed);
+                if (record.affected !== undefined || !complete) {
+                    active.push(record);
+                    continue;
+                }
+                // The detailed record is validated as strictly as a query record
+                // and its own withdrawal status decides.
+                const detail = await fetchAdvisoryRecord(advisoryApi, record.id, deadline);
+                if (detail.affected === undefined) throw malformed(`${record.id} has no affected list`);
+                validateAffected(detail, malformed);
+                if (!isWithdrawn(detail, malformed)) active.push(detail);
+            }
+            return active;
+        }
+        if (typeof token !== 'string' || token === '') throw malformed('next_page_token is not a non-empty string');
+        pageToken = token;
     }
-    throw new Error(`${advisoryApi} sent more than ${MAX_ADVISORY_PAGES} pages for ${what}`);
+    throw new Error(`${advisoryApi} sent more than ${MAX_ADVISORY_PAGES} pages for ${what}, so the list is incomplete`);
+}
+
+/** `affected`, when present, is a list of objects. */
+function validateAffected(record, malformed) {
+    if (record.affected !== undefined && (!Array.isArray(record.affected) || !record.affected.every(isPlainObject))) {
+        throw malformed(`${record.id} has a malformed affected list`);
+    }
+}
+
+function isPlainObject(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True for a withdrawn record; a `withdrawn` that is not a string is malformed. */
+function isWithdrawn(record, malformed) {
+    if (record.withdrawn === undefined) return false;
+    if (typeof record.withdrawn !== 'string') throw malformed(`${record.id} has a malformed withdrawn time`);
+    return true;
+}
+
+/** One full record from `GET /v1/vulns/{id}`. */
+async function fetchAdvisoryRecord(advisoryApi, id, deadline) {
+    const record = await fetchJson(`${advisoryApi}/v1/vulns/${encodeURIComponent(id)}`, `advisory ${id}`, deadline);
+    if (!isPlainObject(record) || record.id !== id) {
+        throw new Error(`${advisoryApi} sent a malformed record for advisory ${id}`);
+    }
+    return record;
+}
+
+/**
+ * What one complete advisory record says about a replaced version and a
+ * candidate that replaces it, for the package named by `entry`.
+ *
+ * Only `affected` entries that name this package (NuGet ids compare without
+ * regard to case) and the NuGet ecosystem count. Returns
+ * - `{ kind: 'unproven' }` when the record cannot be settled: a matching entry
+ *   has a range this gate cannot evaluate (any type but SEMVER and ECOSYSTEM,
+ *   `last_affected`, `limit`, a version NuGet cannot parse, no `introduced`
+ *   event, a malformed shape), a matching entry affects the candidate by range
+ *   or `versions` list, or the replaced version is affected without a `fixed`
+ *   event that closes its own interval and sits at or below the candidate;
+ * - `{ kind: 'unrelated' }` when every matching entry evaluates and none
+ *   contains the replaced version (and none affects the candidate);
+ * - `{ kind: 'fixed', fixed }` otherwise, `fixed` being the greatest closing
+ *   `fixed` version of the intervals that contain the replaced version.
+ *
+ * A fix closing a different interval proves a different transition and is not
+ * credited. A `versions` list can show the replaced version affected but gives no
+ * fix.
+ */
+function judgeAdvisory(record, entry, replacedText, candidateText) {
+    const replaced = parseNuGetVersion(replacedText);
+    const candidate = parseNuGetVersion(candidateText);
+    let related = false;
+    let closing = null;
+    for (const affected of record.affected ?? []) {
+        const pkg = affected.package;
+        if (!isPlainObject(pkg) || typeof pkg.name !== 'string' || pkg.ecosystem !== OSV_ECOSYSTEM) continue;
+        if (pkg.name.toLowerCase() !== entry.id.toLowerCase()) continue;
+        if (affected.versions !== undefined && !Array.isArray(affected.versions)) return { kind: 'unproven' };
+        if (affected.ranges !== undefined && !Array.isArray(affected.ranges)) return { kind: 'unproven' };
+        const listed = affected.versions ?? [];
+        const listedContains = (version) =>
+            listed.some((item) => {
+                const parsed = parseNuGetVersion(item);
+                return parsed === null ? item === version.text : compareNuGetVersions(parsed, version.parsed) === 0;
+            });
+        if (listedContains({ text: candidateText, parsed: candidate })) return { kind: 'unproven' };
+        let contains = listedContains({ text: replacedText, parsed: replaced });
+        let fixedFromRange = true;
+        let intervals = false;
+        for (const range of affected.ranges ?? []) {
+            if (!isPlainObject(range)) return { kind: 'unproven' };
+            if (range.type !== 'SEMVER' && range.type !== 'ECOSYSTEM') return { kind: 'unproven' };
+            const events = parseRangeEvents(range.events);
+            if (events === null) return { kind: 'unproven' };
+            if (affectedByEvents(events, candidate)) return { kind: 'unproven' };
+            if (!affectedByEvents(events, replaced)) continue;
+            contains = true;
+            intervals = true;
+            const end = intervalEnd(events, replaced);
+            if (end === null || end.kind !== 'fixed' || compareEvent(end.version, candidate) > 0) {
+                fixedFromRange = false;
+            } else if (closing === null || compareEvent(end.version, closing.version) > 0) {
+                closing = end;
+            }
+        }
+        if (!contains) continue;
+        related = true;
+        // A version list alone, or an interval that is open or closes late, is no fix.
+        if (!intervals || !fixedFromRange) return { kind: 'unproven' };
+    }
+    if (!related) return { kind: 'unrelated' };
+    return { kind: 'fixed', fixed: closing.text };
+}
+
+/**
+ * The event that closes the interval of `events` containing `version`: the
+ * first event past it in OSV's order. Null when nothing follows.
+ */
+function intervalEnd(events, version) {
+    return orderEvents(events).find((event) => compareEvent(event.version, version) > 0) ?? null;
+}
+
+function orderEvents(events) {
+    return [...events].sort((a, b) => compareEvent(a.version, b.version) || (a.kind === 'fixed') - (b.kind === 'fixed'));
+}
+
+/**
+ * Events of a SEMVER or ECOSYSTEM range as `{ kind, version, text }`, `version`
+ * being the string "ZERO" for `introduced: "0"`, or null when the range gives no
+ * usable evidence (a shape that is not a list of single-key `introduced` and
+ * `fixed` events, `last_affected`, `limit`, a version NuGet cannot parse, or no
+ * `introduced` event).
+ */
+function parseRangeEvents(events) {
+    if (!Array.isArray(events)) return null;
+    const parsed = [];
+    for (const event of events) {
+        if (!isPlainObject(event)) return null;
+        const keys = Object.keys(event);
+        if (keys.length !== 1 || (keys[0] !== 'introduced' && keys[0] !== 'fixed')) return null;
+        const kind = keys[0];
+        const text = event[kind];
+        if (kind === 'introduced' && text === '0') {
+            parsed.push({ kind, version: 'ZERO', text });
+            continue;
+        }
+        const version = parseNuGetVersion(text);
+        if (version === null) return null;
+        parsed.push({ kind, version, text });
+    }
+    return parsed.some((event) => event.kind === 'introduced') ? parsed : null;
+}
+
+function compareEvent(a, b) {
+    if (a === 'ZERO' || b === 'ZERO') return (a === 'ZERO' ? 0 : 1) - (b === 'ZERO' ? 0 : 1);
+    return compareNuGetVersions(a, b);
+}
+
+/** OSV's range evaluation: affected from an `introduced`, clear from a `fixed`. */
+function affectedByEvents(events, version) {
+    let affected = false;
+    for (const event of orderEvents(events)) {
+        if (compareEvent(event.version, version) > 0) break;
+        affected = event.kind === 'introduced';
+    }
+    return affected;
 }
 
 /** One git command in the directory of a file; throws when git fails. */
@@ -426,30 +612,27 @@ function git(directory, ...args) {
 }
 
 /**
- * The commit this run is compared against when no base was given, found from
- * the GitHub Actions environment, or null. A pull request run names its target
- * branch in `GITHUB_BASE_REF`; a push run carries the previous tip as `before`
- * in the event file, which is all zeros for a new branch. The default shallow
- * checkout holds neither commit, so it is fetched alone, at depth 1.
+ * The exact commit the CI event names as the base, or null: `pull_request.base.sha`
+ * for a pull request event, `before` for a push (all zeros for a new branch).
+ * The commit is never a moving branch tip. The default shallow checkout may not
+ * hold it, so it is fetched alone, at depth 1; a commit that still cannot be
+ * read is no base.
  */
 function discoverBaseCommit(directory) {
     try {
-        const branch = process.env.GITHUB_BASE_REF;
-        if (branch) {
-            git(directory, 'fetch', '--no-tags', '--depth=1', 'origin', branch);
-            return git(directory, 'rev-parse', 'FETCH_HEAD^{commit}').trim();
-        }
         const eventPath = process.env.GITHUB_EVENT_PATH;
         if (!eventPath) return null;
-        const before = JSON.parse(readFileSync(eventPath, 'utf8'))?.before;
-        if (typeof before !== 'string' || !/^[0-9a-f]{40,64}$/.test(before)) return null;
-        if (/^0+$/.test(before)) return null;
+        const event = JSON.parse(readFileSync(eventPath, 'utf8'));
+        const sha = isPlainObject(event?.pull_request) ? event.pull_request.base?.sha : event?.before;
+        if (typeof sha !== 'string' || !/^[0-9a-f]{40,64}$/.test(sha)) return null;
+        if (/^0+$/.test(sha)) return null;
         try {
-            git(directory, 'cat-file', '-e', `${before}^{commit}`);
+            git(directory, 'cat-file', '-e', `${sha}^{commit}`);
         } catch {
-            git(directory, 'fetch', '--no-tags', '--depth=1', 'origin', before);
+            git(directory, 'fetch', '--no-tags', '--depth=1', 'origin', sha);
+            git(directory, 'cat-file', '-e', `${sha}^{commit}`);
         }
-        return before;
+        return sha;
     } catch {
         return null;
     }
@@ -458,8 +641,8 @@ function discoverBaseCommit(directory) {
 /**
  * The commit whose files are the base: for a given ref, the merge base with
  * HEAD, or the ref's own tip when a shallow history has no merge base; with no
- * ref, whatever `discoverBaseCommit` finds, compared as its tip because a
- * shallow clone cannot compute a merge base. Null when there is none.
+ * ref, the event's exact commit from `discoverBaseCommit`, compared as itself
+ * because a shallow clone cannot compute a merge base. Null when there is none.
  */
 function resolveBaseCommit(directory, baseRef) {
     try {
@@ -484,11 +667,11 @@ function readBaseFile(filePath, commit) {
 }
 
 /**
- * The versions the base pins for each package id, lowercase `id -> Set(version)`:
- * the central package versions and the pinned tools. Null when any of those
- * files cannot be read on the base.
+ * What one evidence file pins, as lowercase `id -> Set(lowercase version)`, or
+ * null when the text is not readable. `kind` is `props` for the central package
+ * versions and `tools` for a tool manifest.
  */
-function baseVersions(baseRef, centralPackages, manifestPaths) {
+function parsePins(kind, text) {
     const versions = new Map();
     const add = (id, version) => {
         const key = id.toLowerCase();
@@ -496,18 +679,13 @@ function baseVersions(baseRef, centralPackages, manifestPaths) {
         versions.get(key).add(version.toLowerCase());
     };
     try {
-        const commit = resolveBaseCommit(dirname(centralPackages), baseRef);
-        if (!commit) return null;
-        const props = readBaseFile(centralPackages, commit);
-        if (props === null) return null;
-        for (const [, attributes] of props.matchAll(/<PackageVersion\b([^>]*)>/g)) {
-            const id = /\b(?:Include|Update)="([^"]+)"/.exec(attributes)?.[1];
-            const version = /\bVersion="([^"]+)"/.exec(attributes)?.[1];
-            if (id !== undefined && version !== undefined) add(id, version);
-        }
-        for (const path of manifestPaths) {
-            const text = readBaseFile(path, commit);
-            if (text === null) return null;
+        if (kind === 'props') {
+            for (const [, attributes] of text.matchAll(/<PackageVersion\b([^>]*)>/g)) {
+                const id = /\b(?:Include|Update)="([^"]+)"/.exec(attributes)?.[1];
+                const version = /\bVersion="([^"]+)"/.exec(attributes)?.[1];
+                if (id !== undefined && version !== undefined) add(id, version);
+            }
+        } else {
             for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
                 if (typeof tool?.version === 'string') add(id, tool.version);
             }
@@ -519,23 +697,44 @@ function baseVersions(baseRef, centralPackages, manifestPaths) {
 }
 
 /**
- * Decide whether a package inside the window is a security fix. Returns
- * `{ replaced, cleared }` when it is, `null` when it is not, and `{ reason }`
- * when the advisory source could not say. The replaced versions are the ones the
- * base pins for this id that the restore no longer resolves.
+ * Decide whether a package inside the window is a security fix, judged inside
+ * one evidence file and its own base: `view.base` is what that file pinned on
+ * the base and `view.current` what this run resolves from the same source.
+ * Returns `{ unchanged: true }` when the base pins that same version,
+ * `{ replaced, fixes }` (advisory id to the fixed version that closes the
+ * replaced version's interval and covers the candidate) when it is a security
+ * fix, `null` when it is neither, and `{ reason }` when the advisory source
+ * could not say.
+ *
+ * It is a security fix when, with the replaced versions being the ones the base
+ * pins for this package that this source no longer resolves: the candidate and
+ * every replaced version parse as NuGet versions; OSV has at least one active
+ * advisory that names this package and contains a replaced version; every such
+ * advisory settles as fixed (see `judgeAdvisory`); and OSV has no active
+ * advisory for the candidate.
  */
-async function findSecurityFix(entry, baseVersionsOfId, currentVersionsOfId, advisoryApi, deadline) {
-    const replaced = [...(baseVersionsOfId ?? [])].filter((version) => !currentVersionsOfId.has(version));
-    if (replaced.length === 0) return null;
+async function judgeYoungEntry(entry, view, advisoryApi, deadline) {
+    const key = entry.id.toLowerCase();
+    const candidate = entry.version.toLowerCase();
+    if (view.base?.get(key)?.has(candidate)) return { unchanged: true };
+    if (parseNuGetVersion(entry.version) === null || !view.base) return null;
+    const replaced = [...(view.base.get(key) ?? [])].filter(
+        (version) => version !== candidate && !view.current.get(key)?.has(version),
+    );
+    if (replaced.length === 0 || replaced.some((version) => parseNuGetVersion(version) === null)) return null;
     try {
-        const cleared = new Set();
+        const fixes = new Map();
         for (const version of replaced) {
-            for (const id of await fetchAdvisoryIds(advisoryApi, entry, version, deadline)) cleared.add(id);
+            for (const record of await fetchAdvisories(advisoryApi, entry, version, deadline, true)) {
+                const verdict = judgeAdvisory(record, entry, version, entry.version);
+                if (verdict.kind === 'unrelated') continue;
+                if (verdict.kind === 'unproven') return null;
+                fixes.set(record.id, verdict.fixed);
+            }
         }
-        if (cleared.size === 0) return null;
-        const remaining = await fetchAdvisoryIds(advisoryApi, entry, entry.version, deadline);
-        if (remaining.size > 0) return null;
-        return { replaced, cleared: [...cleared].sort() };
+        if (fixes.size === 0) return null;
+        if ((await fetchAdvisories(advisoryApi, entry, entry.version, deadline, false)).length > 0) return null;
+        return { replaced, fixes };
     } catch (cause) {
         return {
             reason:
@@ -637,35 +836,51 @@ async function main() {
         }
 
         if (young.length > 0) {
-            const base = baseVersions(baseRef, centralPackages, toolManifests);
-            if (base === null) {
+            // Each source judges the package against its own base file: the
+            // central package versions for restored packages, a tool manifest
+            // for its tools. Never against another file.
+            const sources = new Map();
+            const viewOf = (source) => {
+                if (!sources.has(source)) {
+                    const kind = source === RESTORE ? 'props' : 'tools';
+                    const file = source === RESTORE ? centralPackages : source;
+                    const current = new Map();
+                    for (const { id, version, sources: held } of packages) {
+                        if (!held.has(source)) continue;
+                        if (!current.has(id.toLowerCase())) current.set(id.toLowerCase(), new Set());
+                        current.get(id.toLowerCase()).add(version.toLowerCase());
+                    }
+                    const text = commit === null ? null : readBaseFile(file, commit);
+                    sources.set(source, { current, base: text === null ? null : parsePins(kind, text) });
+                }
+                return sources.get(source);
+            };
+            const commit = resolveBaseCommit(dirname(centralPackages), baseRef);
+            if (commit === null) {
                 console.error(
                     'Dependency quarantine: the base could not be read, so no security fix or unchanged version is admitted.',
                 );
             }
-            const current = new Map();
-            for (const { id, version } of packages) {
-                const key = id.toLowerCase();
-                if (!current.has(key)) current.set(key, new Set());
-                current.get(key).add(version.toLowerCase());
-            }
             for (const violation of young) {
                 const { entry } = violation;
-                const key = entry.id.toLowerCase();
-                const pinned = base?.get(key);
-                if (pinned?.has(entry.version.toLowerCase())) {
-                    alreadyPinned += 1;
-                    continue;
+                const verdicts = [];
+                for (const source of entry.sources) {
+                    verdicts.push(await judgeYoungEntry(entry, viewOf(source), advisoryApi, overall.signal));
                 }
-                const fix = await findSecurityFix(entry, pinned, current.get(key), advisoryApi, overall.signal);
-                if (fix === null) {
+                const unreadable = verdicts.find((verdict) => verdict?.reason !== undefined);
+                if (unreadable !== undefined) {
+                    unknown.push({ entry, reason: unreadable.reason });
+                } else if (verdicts.includes(null)) {
                     violations.push(violation);
-                } else if (fix.reason !== undefined) {
-                    unknown.push({ entry, reason: fix.reason });
+                } else if (verdicts.every((verdict) => verdict.unchanged)) {
+                    alreadyPinned += 1;
                 } else {
                     securityFixes += 1;
+                    const fixes = new Map(verdicts.flatMap((verdict) => [...(verdict.fixes ?? [])]));
+                    const replaced = [...new Set(verdicts.flatMap((verdict) => verdict.replaced ?? []))];
                     console.log(
-                        `Dependency quarantine security fix: ${label(entry)} replaces ${fix.replaced.join(', ')} and clears ${fix.cleared.join(', ')}.`,
+                        `Dependency quarantine security fix: ${label(entry)} replaces ${replaced.join(', ')}; ` +
+                            `${[...fixes].map(([id, fixed]) => `${id} fixed in ${fixed}`).join(', ')}.`,
                     );
                 }
             }

@@ -27,9 +27,11 @@ const NUGET_ORG = 'https://api.nuget.org/v3/index.json';
 const leaves = {};
 /**
  * OSV stand-in: `name@version` to the advisory records it answers with. A name
- * starting `Down.` answers 500; one starting `Garbled.` answers a wrong shape.
+ * starting `Down.` answers 500; other prefixes answer a broken envelope.
  */
 const advisories = {};
+/** OSV record endpoint stand-in: advisory id to its full record. */
+const records = {};
 /** Every path the stand-in was asked for, to prove what was not requested. */
 const requests = [];
 
@@ -47,21 +49,31 @@ function publish(id, version, published, listed = true) {
 before(async () => {
     server = createServer((req, res) => {
         const path = req.url ?? '/';
+        if (req.method === 'GET' && path.startsWith('/v1/vulns/')) {
+            const record = records[decodeURIComponent(path.slice('/v1/vulns/'.length))];
+            res.writeHead(record ? 200 : 404, { 'content-type': 'application/json' });
+            res.end(JSON.stringify(record ?? {}));
+            return;
+        }
         if (req.method === 'POST' && path === '/v1/query') {
             let text = '';
             req.on('data', (chunk) => (text += chunk));
             req.on('end', () => {
                 const { version, package: pkg } = JSON.parse(text);
-                if (pkg.name.startsWith('Down.')) {
-                    res.writeHead(500).end('{}');
-                    return;
-                }
-                res.writeHead(200, { 'content-type': 'application/json' });
-                if (pkg.name.startsWith('Garbled.')) {
-                    res.end('{"vulns":"none"}');
-                    return;
-                }
-                res.end(JSON.stringify({ vulns: advisories[`${pkg.ecosystem}:${pkg.name}@${version}`] ?? [] }));
+                const answer = (body) => {
+                    res.writeHead(200, { 'content-type': 'application/json' });
+                    res.end(JSON.stringify(body));
+                };
+                if (pkg.name.startsWith('Down.')) return void res.writeHead(500).end('{}');
+                if (pkg.name.startsWith('Garbled.')) return answer({ vulns: 'none' });
+                if (pkg.name.startsWith('Array.')) return answer([]);
+                if (pkg.name.startsWith('Badvulns.')) return answer({ vulns: [1] });
+                if (pkg.name.startsWith('Badtoken.')) return answer({ vulns: [], next_page_token: 5 });
+                if (pkg.name.startsWith('Emptytoken.')) return answer({ vulns: [], next_page_token: '' });
+                if (pkg.name.startsWith('Endless.')) return answer({ vulns: [], next_page_token: 'more' });
+                const found = advisories[`${pkg.ecosystem}:${pkg.name}@${version}`] ?? [];
+                // An id-only answer must be completed from the record endpoint.
+                answer({ vulns: pkg.name.startsWith('Idonly.') ? found.map(({ id }) => ({ id })) : found });
             });
             return;
         }
@@ -373,10 +385,17 @@ globalThis.fetch = (url, init) => {
 });
 
 describe('dependency quarantine, security fixes and unchanged pins inside the window', () => {
-    const advisory = (id, extra = {}) => ({ id, ...extra });
+    const CLEAN = [];
+    /** An OSV record: `package` is affected over the range `events`. */
+    const osv = (id, name, events, { ecosystem = 'NuGet', type = 'ECOSYSTEM', affected = {}, extra = {} } = {}) => ({
+        id,
+        affected: [{ package: { name, ecosystem }, ranges: [{ type, events }], ...affected }],
+        ...extra,
+    });
+    const upTo = (fixed) => [{ introduced: '0' }, { fixed }];
 
-    /** Run the gate over one young package whose base pins `baseVersion` and whose head restores `headVersion`. */
-    const runFix = (id, baseVersion, headVersion, { tool = false } = {}) => {
+    /** One young package `id` pinned at `baseVersion` on the base and restored at `headVersion` on the head. */
+    const runPins = (id, baseVersion, headVersion, { tool = false } = {}) => {
         publish(id, headVersion, isoDaysAgo(1));
         const pins = (version) => (version === undefined ? {} : tool ? { tools: { [id]: version } } : { props: { [id]: version } });
         const env = repositoryWith(pins(baseVersion), pins(headVersion));
@@ -386,48 +405,185 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             env,
         });
     };
+    /** `id` pinned at 1.0.0 on the base and 1.0.1 on the head, with `found` advisories on 1.0.0. */
+    const fixScenario = (id, found, candidateAdvisories = CLEAN, options) => {
+        advisories[`NuGet:${id}@1.0.0`] = found;
+        advisories[`NuGet:${id}@1.0.1`] = candidateAdvisories;
+        for (const record of found) records[record.id] = record;
+        return runPins(id, '1.0.0', '1.0.1', options);
+    };
+    /** The advisory is served id-only and its detailed record is `detail`. */
+    const detailScenario = (id, advisoryId, detail) => {
+        records[advisoryId] = detail;
+        advisories[`NuGet:${id}@1.0.0`] = [{ id: advisoryId }];
+        advisories[`NuGet:${id}@1.0.1`] = CLEAN;
+        return runPins(id, '1.0.0', '1.0.1');
+    };
+    const refusedWithoutFix = (result) => {
+        assert.equal(result.status, 1, result.output);
+        assert.doesNotMatch(result.output, /security fix:/);
+        assert.match(result.output, /published/);
+    };
 
-    it('admits a young version that clears an advisory on the version it replaces', async () => {
-        advisories['NuGet:Fix.Package@1.0.0'] = [advisory('GHSA-aaaa-bbbb-cccc'), advisory('CVE-2026-0001')];
-        const result = await runFix('Fix.Package', '1.0.0', '1.0.1');
+    it('admits a young version that advisory fix metadata puts outside the affected range, naming each fix', async () => {
+        const result = await fixScenario('Fix.Package', [
+            osv('GHSA-aaaa-bbbb-cccc', 'Fix.Package', [{ introduced: '1.0.0' }, { fixed: '1.0.1' }]),
+            osv('CVE-2026-0001', 'Fix.Package', upTo('1.0.0-rc.1').concat([{ introduced: '1.0.0-rc.2' }, { fixed: '1.0.1' }])),
+        ]);
         assert.equal(result.status, 0, result.output);
         assert.match(
             result.output,
-            /security fix: Fix\.Package@1\.0\.1 replaces 1\.0\.0 and clears CVE-2026-0001, GHSA-aaaa-bbbb-cccc\./,
+            /security fix: Fix\.Package@1\.0\.1 replaces 1\.0\.0; GHSA-aaaa-bbbb-cccc fixed in 1\.0\.1, CVE-2026-0001 fixed in 1\.0\.1\./,
         );
         assert.match(result.output, /Admitted 1 security fix\(es\) and 0 package\(s\) already pinned/);
     });
 
-    it('admits a young pinned tool that clears an advisory on the version it replaces', async () => {
-        advisories['NuGet:fix-tool@1.0.0'] = [advisory('GHSA-dddd-eeee-ffff')];
-        const result = await runFix('fix-tool', '1.0.0', '1.0.1', { tool: true });
+    it('admits a young pinned tool on the same evidence', async () => {
+        const result = await fixScenario('fix-tool', [osv('GHSA-dddd-eeee-ffff', 'fix-tool', upTo('1.0.1'))], CLEAN, { tool: true });
         assert.equal(result.status, 0, result.output);
-        assert.match(result.output, /security fix: fix-tool@1\.0\.1 replaces 1\.0\.0 and clears GHSA-dddd-eeee-ffff\./);
+        assert.match(result.output, /security fix: fix-tool@1\.0\.1 replaces 1\.0\.0; GHSA-dddd-eeee-ffff fixed in 1\.0\.1\./);
+    });
+
+    it('matches the package id without regard to case and orders versions as NuGet does', async () => {
+        const result = await fixScenario('Cased.Package', [
+            osv('GHSA-case-case-case', 'CASED.package', [{ introduced: '1.0' }, { fixed: '1.0.0.1' }]),
+        ]);
+        // 1.0.0.1 is above 1.0.0 and at or below the candidate 1.0.1.
+        assert.equal(result.status, 0, result.output);
+    });
+
+    it('completes an id-only advisory answer from the record endpoint', async () => {
+        const result = await fixScenario('Idonly.Package', [osv('GHSA-idon-idon-idon', 'Idonly.Package', upTo('1.0.1'))]);
+        assert.equal(result.status, 0, result.output);
     });
 
     it('refuses a young version when the version it replaces has no advisory', async () => {
-        const result = await runFix('Clean.Package', '1.0.0', '1.0.1');
-        assert.equal(result.status, 1, result.output);
-        assert.match(result.output, /Clean\.Package@1\.0\.1 \(.*\) published/);
+        refusedWithoutFix(await fixScenario('Clean.Package', CLEAN));
     });
 
-    it('refuses a young version that still has an advisory of its own', async () => {
-        advisories['NuGet:Still.Package@1.0.0'] = [advisory('GHSA-1111-2222-3333')];
-        advisories['NuGet:Still.Package@1.0.1'] = [advisory('GHSA-1111-2222-3333')];
-        const result = await runFix('Still.Package', '1.0.0', '1.0.1');
-        assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix:/);
+    it('refuses when the advisory has no fixed event', async () => {
+        refusedWithoutFix(await fixScenario('Nofix.Package', [osv('GHSA-nofx-nofx-nofx', 'Nofix.Package', [{ introduced: '0' }])]));
+    });
+
+    it('refuses when the fixed version is above the candidate', async () => {
+        refusedWithoutFix(await fixScenario('Late.Package', [osv('GHSA-late-late-late', 'Late.Package', upTo('1.0.2'))]));
+    });
+
+    it('refuses when the candidate falls in a later affected interval', async () => {
+        const events = [{ introduced: '0' }, { fixed: '1.0.0-rc.9' }, { introduced: '1.0.1' }, { fixed: '1.0.5' }];
+        refusedWithoutFix(await fixScenario('Again.Package', [osv('GHSA-agan-agan-agan', 'Again.Package', events)]));
+    });
+
+    it('refuses when the advisory names another package or ecosystem', async () => {
+        refusedWithoutFix(await fixScenario('Other.Package', [osv('GHSA-othr-othr-othr', 'Someone.Else', upTo('1.0.1'))]));
+        refusedWithoutFix(await fixScenario('Eco.Package', [osv('GHSA-ecos-ecos-ecos', 'Eco.Package', upTo('1.0.1'), { ecosystem: 'npm' })]));
+    });
+
+    it('refuses when the replaced version is not in the affected range', async () => {
+        refusedWithoutFix(await fixScenario('Outside.Package', [
+            osv('GHSA-outs-outs-outs', 'Outside.Package', [{ introduced: '1.0.5' }, { fixed: '1.0.9' }]),
+        ]));
+    });
+
+    it('refuses a last_affected, limit, GIT or versions-only entry as fix evidence', async () => {
+        refusedWithoutFix(await fixScenario('Last.Package', [osv('GHSA-last-last-last', 'Last.Package', [{ introduced: '0' }, { last_affected: '1.0.0' }])]));
+        refusedWithoutFix(await fixScenario('Limit.Package', [osv('GHSA-limt-limt-limt', 'Limit.Package', [{ introduced: '0' }, { fixed: '1.0.1' }, { limit: '1.0.9' }])]));
+        refusedWithoutFix(await fixScenario('Git.Package', [osv('GHSA-gitt-gitt-gitt', 'Git.Package', upTo('abcdef'), { type: 'GIT', affected: { versions: ['1.0.0'] } })]));
+        refusedWithoutFix(await fixScenario('List.Package', [{
+            id: 'GHSA-list-list-list',
+            affected: [{ package: { name: 'List.Package', ecosystem: 'NuGet' }, versions: ['1.0.0'] }],
+        }]));
+    });
+
+    it('refuses when one of two advisories lacks fix evidence', async () => {
+        refusedWithoutFix(await fixScenario('Half.Package', [
+            osv('GHSA-half-half-hal1', 'Half.Package', upTo('1.0.1')),
+            osv('GHSA-half-half-hal2', 'Half.Package', [{ introduced: '0' }]),
+        ]));
+    });
+
+    it('refuses when the candidate still has an advisory of its own', async () => {
+        refusedWithoutFix(await fixScenario(
+            'Still.Package',
+            [osv('GHSA-stil-stil-stl1', 'Still.Package', upTo('1.0.1'))],
+            [osv('GHSA-stil-stil-stl2', 'Still.Package', [{ introduced: '1.0.1' }])],
+        ));
+    });
+
+    it('ignores a withdrawn advisory, alone or beside a real one', async () => {
+        const withdrawn = { withdrawn: '2026-11-01T00:00:00Z' };
+        refusedWithoutFix(await fixScenario('Withdrawn.Package', [osv('GHSA-wthd-wthd-wth1', 'Withdrawn.Package', upTo('1.0.1'), { extra: withdrawn })]));
+        const result = await fixScenario('Mixed.Package', [
+            osv('GHSA-mixd-mixd-mxd1', 'Mixed.Package', [{ introduced: '0' }], { extra: withdrawn }),
+            osv('GHSA-mixd-mixd-mxd2', 'Mixed.Package', upTo('1.0.1')),
+        ]);
+        assert.equal(result.status, 0, result.output);
+        assert.doesNotMatch(result.output, /GHSA-mixd-mixd-mxd1/);
+    });
+
+    it('fails and names the package on a malformed, partial or unreachable answer', async () => {
+        for (const id of ['Down.Package', 'Garbled.Package', 'Array.Package', 'Badvulns.Package', 'Badtoken.Package', 'Emptytoken.Package', 'Endless.Package']) {
+            const result = await fixScenario(id, [osv('GHSA-brkn-brkn-brkn', id, upTo('1.0.1'))]);
+            assert.equal(result.status, 1, `${id}: ${result.output}`);
+            assert.match(result.output, new RegExp(`${id}@1\\.0\\.1: the advisory source could not confirm a security fix`));
+        }
+    });
+
+    it('credits only the fix that closes the interval containing the replaced version', async () => {
+        const twoIntervals = (last) => [{ introduced: '0' }, { fixed: '0.5.0' }, { introduced: '0.9.0' }, ...last];
+        const admitted = await fixScenario('Twice.Package', [osv('GHSA-twic-twic-twc1', 'Twice.Package', twoIntervals([{ fixed: '1.0.1' }]))]);
+        assert.equal(admitted.status, 0, admitted.output);
+        assert.match(admitted.output, /GHSA-twic-twic-twc1 fixed in 1\.0\.1/);
+        // The earlier interval's fix is at or below the candidate but closes another transition.
+        refusedWithoutFix(await fixScenario('Open.Package', [osv('GHSA-open-open-opn1', 'Open.Package', twoIntervals([]))]));
+        refusedWithoutFix(await fixScenario('Lateint.Package', [osv('GHSA-ltin-ltin-ltn1', 'Lateint.Package', twoIntervals([{ fixed: '1.5.0' }]))]));
+    });
+
+    it('refuses when the candidate sits in another entry of the advisory for this package', async () => {
+        const record = osv('GHSA-entr-entr-entr', 'Entry.Package', upTo('1.0.1'));
+        record.affected.push({
+            package: { name: 'Entry.Package', ecosystem: 'NuGet' },
+            ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '1.0.1' }, { fixed: '1.0.9' }] }],
+        });
+        refusedWithoutFix(await fixScenario('Entry.Package', [record]));
+    });
+
+    it('refuses an entry for this package that cannot be evaluated', async () => {
+        refusedWithoutFix(await fixScenario('Badver.Package', [osv('GHSA-badv-badv-badv', 'Badver.Package', [{ introduced: '0' }, { fixed: 'not-a-version' }])]));
+        const record = osv('GHSA-uneval-uneval-1', 'Unevaluable.Package', upTo('1.0.1'));
+        record.affected.push({
+            package: { name: 'Unevaluable.Package', ecosystem: 'NuGet' },
+            ranges: [{ type: 'ECOSYSTEM', events: [{ introduced: '2.0.0' }, { last_affected: '2.1.0' }] }],
+        });
+        refusedWithoutFix(await fixScenario('Unevaluable.Package', [record]));
+    });
+
+    it('validates a detailed advisory record as strictly as a query record', async () => {
+        const good = (id, advisoryId) => osv(advisoryId, id, upTo('1.0.1'));
+        const admitted = await detailScenario('Idonly.Ok.Package', 'GHSA-dtl1-dtl1-dtl1', good('Idonly.Ok.Package', 'GHSA-dtl1-dtl1-dtl1'));
+        assert.equal(admitted.status, 0, admitted.output);
+        // Withdrawn in the detail: not credited, and with nothing else there is no fix.
+        refusedWithoutFix(await detailScenario('Idonly.Gone.Package', 'GHSA-dtl2-dtl2-dtl2', {
+            ...good('Idonly.Gone.Package', 'GHSA-dtl2-dtl2-dtl2'), withdrawn: '2026-11-01T00:00:00Z',
+        }));
+        for (const [id, advisoryId, detail] of [
+            ['Idonly.Id.Package', 'GHSA-dtl3-dtl3-dtl3', good('Idonly.Id.Package', 'GHSA-other-other-oth')],
+            ['Idonly.Bare.Package', 'GHSA-dtl4-dtl4-dtl4', { id: 'GHSA-dtl4-dtl4-dtl4' }],
+            ['Idonly.Shape.Package', 'GHSA-dtl5-dtl5-dtl5', { id: 'GHSA-dtl5-dtl5-dtl5', affected: 'all' }],
+        ]) {
+            const result = await detailScenario(id, advisoryId, detail);
+            assert.equal(result.status, 1, `${id}: ${result.output}`);
+            assert.match(result.output, new RegExp(`${id}@1\\.0\\.1: the advisory source could not confirm a security fix`));
+        }
     });
 
     it('refuses a young package that is new on the head', async () => {
-        advisories['NuGet:New.Package@1.0.0'] = [advisory('GHSA-4444-5555-6666')];
-        const result = await runFix('New.Package', undefined, '1.0.1');
-        assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix:/);
+        advisories['NuGet:New.Package@1.0.0'] = [osv('GHSA-newp-newp-newp', 'New.Package', upTo('1.0.1'))];
+        refusedWithoutFix(await runPins('New.Package', undefined, '1.0.1'));
     });
 
     it('refuses without a readable base', async () => {
-        advisories['NuGet:Unbased.Package@1.0.0'] = [advisory('GHSA-7777-8888-9999')];
+        advisories['NuGet:Unbased.Package@1.0.0'] = [osv('GHSA-unbs-unbs-unbs', 'Unbased.Package', upTo('1.0.1'))];
         publish('Unbased.Package', '1.0.1', isoDaysAgo(1));
         const env = repositoryWith({ props: { 'Unbased.Package': '1.0.0' } }, { props: { 'Unbased.Package': '1.0.1' } });
         for (const baseRef of ['', 'no-such-ref']) {
@@ -436,42 +592,38 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
                 tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
                 env: { ...env, EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: baseRef },
             });
-            assert.equal(result.status, 1, result.output);
-            assert.match(result.output, /Unbased\.Package@1\.0\.1 \(.*\) published/);
-            assert.doesNotMatch(result.output, /security fix:/);
+            refusedWithoutFix(result);
+            assert.match(result.output, /the base could not be read/);
         }
     });
 
-    it('ignores a withdrawn advisory on the version it replaces', async () => {
-        advisories['NuGet:Withdrawn.Package@1.0.0'] = [advisory('GHSA-0000-0000-0000', { withdrawn: '2026-11-01T00:00:00Z' })];
-        const result = await runFix('Withdrawn.Package', '1.0.0', '1.0.1');
-        assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix:/);
-    });
-
-    it('fails and names the package when the advisory source is down or malformed', async () => {
-        for (const id of ['Down.Package', 'Garbled.Package']) {
-            const result = await runFix(id, '1.0.0', '1.0.1');
-            assert.equal(result.status, 1, result.output);
-            assert.match(result.output, new RegExp(`${id}@1\\.0\\.1: the advisory source could not confirm a security fix`));
-        }
+    it('takes the replaced version only from the same source file', async () => {
+        // The tool manifest held the old version; the restored package comes from the central versions.
+        advisories['NuGet:Split.Package@1.0.0'] = [osv('GHSA-splt-splt-splt', 'Split.Package', upTo('1.0.1'))];
+        advisories['NuGet:Split.Package@1.0.1'] = CLEAN;
+        records['GHSA-splt-splt-splt'] = advisories['NuGet:Split.Package@1.0.0'][0];
+        publish('Split.Package', '1.0.1', isoDaysAgo(1));
+        const env = repositoryWith({ tools: { 'Split.Package': '1.0.0' } }, { props: { 'Split.Package': '1.0.1' } });
+        const result = await run({
+            assets: assetsWith({ 'Split.Package/1.0.1': 'package' }),
+            tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
+            env,
+        });
+        refusedWithoutFix(result);
     });
 
     it('admits a young version the base already pins unchanged, asking no advisory source', async () => {
-        const result = await runFix('Down.Held.Package', '1.0.1', '1.0.1');
+        const result = await runPins('Down.Held.Package', '1.0.1', '1.0.1');
         assert.equal(result.status, 0, result.output);
         assert.match(result.output, /0 security fix\(es\) and 1 package\(s\) already pinned unchanged on the base/);
         assert.doesNotMatch(result.output, /security fix:/);
     });
 
     it('refuses a young version the base pins at a different version without an advisory to clear', async () => {
-        // Same id, a newer version than the base pinned: not "unchanged".
-        const result = await runFix('Bumped.Package', '1.0.0', '1.0.2');
-        assert.equal(result.status, 1, result.output);
-        assert.match(result.output, /Bumped\.Package@1\.0\.2 \(.*\) published/);
+        refusedWithoutFix(await runPins('Bumped.Package', '1.0.0', '1.0.2'));
     });
 
-    describe('base discovery from the CI environment', () => {
+    describe('base discovery from the CI event', () => {
         const git = (dir, ...args) =>
             execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', dir, ...args], {
                 encoding: 'utf8',
@@ -481,8 +633,8 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         /**
          * A shallow clone, as actions/checkout leaves one, whose origin has
          * since gained a base commit (`main`) the clone does not hold. The
-         * clone's own head commit pins `head`. Returns the clone's environment
-         * for the gate and the base commit's sha.
+         * clone's own head commit pins `headVersion`. Returns the gate's
+         * environment for the clone, the origin and the base commit's sha.
          */
         function shallowClone(id, baseVersion, headVersion) {
             const origin = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-origin-'));
@@ -499,6 +651,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             git(clone, 'add', '-A');
             git(clone, 'commit', '-q', '-m', 'head');
             return {
+                origin,
                 env: {
                     EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES: resolve(clone, 'Directory.Packages.props'),
                     EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: resolve(clone, 'dotnet-tools.json'),
@@ -507,49 +660,71 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             };
         }
 
-        const eventFile = (before) => {
+        const eventFile = (event) => {
             const file = resolve(mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-event-')), 'event.json');
-            writeFileSync(file, JSON.stringify({ before }));
+            writeFileSync(file, JSON.stringify(event));
             return file;
         };
 
         function fixture(id) {
             publish(id, '1.0.1', isoDaysAgo(1));
-            advisories[`NuGet:${id}@1.0.0`] = [{ id: 'GHSA-ci00-ci00-ci00' }];
+            advisories[`NuGet:${id}@1.0.0`] = [osv('GHSA-ci00-ci00-ci00', id, upTo('1.0.1'))];
             return shallowClone(id, '1.0.0', '1.0.1');
         }
 
         const runIn = (id, { env }, extra) =>
             run({ assets: assetsWith({ [`${id}/1.0.1`]: 'package' }), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env: { ...env, ...extra } });
 
-        it('fetches the pull request target branch named by GITHUB_BASE_REF', async () => {
-            const result = await runIn('Pr.Package', fixture('Pr.Package'), { GITHUB_BASE_REF: 'main' });
+        it('fetches the exact commit a pull request event names as its base', async () => {
+            const fixed = fixture('Pr.Package');
+            const result = await runIn('Pr.Package', fixed, {
+                GITHUB_EVENT_PATH: eventFile({ pull_request: { base: { sha: fixed.baseSha } } }),
+            });
             assert.equal(result.status, 0, result.output);
             assert.match(result.output, /security fix: Pr\.Package@1\.0\.1/);
         });
 
         it('fetches the commit the push event file names as before', async () => {
             const fixed = fixture('Push.Package');
-            const result = await runIn('Push.Package', fixed, { GITHUB_EVENT_PATH: eventFile(fixed.baseSha) });
+            const result = await runIn('Push.Package', fixed, { GITHUB_EVENT_PATH: eventFile({ before: fixed.baseSha }) });
             assert.equal(result.status, 0, result.output);
             assert.match(result.output, /security fix: Push\.Package@1\.0\.1/);
         });
 
-        it('ignores an all-zero before and says the base could not be read', async () => {
-            const result = await runIn('Zero.Package', fixture('Zero.Package'), {
-                GITHUB_EVENT_PATH: eventFile('0'.repeat(40)),
+        it('compares the event commit even after the base branch has advanced', async () => {
+            const fixed = fixture('Moved.Package');
+            // The branch moves on: its tip now pins the candidate, so judging the tip would read "unchanged".
+            writeFileSync(resolve(fixed.origin, 'Directory.Packages.props'), propsText({ 'Moved.Package': '1.0.1' }));
+            git(fixed.origin, 'add', '-A');
+            git(fixed.origin, 'commit', '-q', '-m', 'advance');
+            const result = await runIn('Moved.Package', fixed, {
+                GITHUB_BASE_REF: 'main',
+                GITHUB_EVENT_PATH: eventFile({ pull_request: { base: { sha: fixed.baseSha } } }),
             });
-            assert.equal(result.status, 1, result.output);
-            assert.match(result.output, /Zero\.Package@1\.0\.1/);
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /security fix: Moved\.Package@1\.0\.1 replaces 1\.0\.0/);
+        });
+
+        it('ignores an all-zero or malformed before and says the base could not be read', async () => {
+            for (const [id, before] of [['Zero.Package', '0'.repeat(40)], ['Junk.Package', 'not-a-sha']]) {
+                const result = await runIn(id, fixture(id), { GITHUB_EVENT_PATH: eventFile({ before }) });
+                refusedWithoutFix(result);
+                assert.match(result.output, /the base could not be read/);
+            }
+        });
+
+        it('refuses when the event commit cannot be fetched', async () => {
+            const result = await runIn('Nofetch.Package', fixture('Nofetch.Package'), {
+                GITHUB_EVENT_PATH: eventFile({ before: 'a'.repeat(40) }),
+            });
+            refusedWithoutFix(result);
             assert.match(result.output, /the base could not be read/);
         });
 
-        it('refuses when the base cannot be fetched', async () => {
-            const result = await runIn('Nofetch.Package', fixture('Nofetch.Package'), { GITHUB_BASE_REF: 'no-such-branch' });
-            assert.equal(result.status, 1, result.output);
-            assert.match(result.output, /Nofetch\.Package@1\.0\.1/);
+        it('does not use GITHUB_BASE_REF alone as a base', async () => {
+            const result = await runIn('Branch.Package', fixture('Branch.Package'), { GITHUB_BASE_REF: 'main' });
+            refusedWithoutFix(result);
             assert.match(result.output, /the base could not be read/);
-            assert.doesNotMatch(result.output, /security fix:/);
         });
     });
 });
