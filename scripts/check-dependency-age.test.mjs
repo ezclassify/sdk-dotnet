@@ -7,7 +7,7 @@
  * (gzip-encoded, as nuget.org serves it),
  * so no test reaches the network. Run with `node --test scripts/*.test.mjs`.
  */
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -25,6 +25,11 @@ const NUGET_ORG = 'https://api.nuget.org/v3/index.json';
 
 /** Registration stand-in: lowercase `id/version` to its leaf document. */
 const leaves = {};
+/**
+ * OSV stand-in: `name@version` to the advisory records it answers with. A name
+ * starting `Down.` answers 500; one starting `Garbled.` answers a wrong shape.
+ */
+const advisories = {};
 /** Every path the stand-in was asked for, to prove what was not requested. */
 const requests = [];
 
@@ -42,6 +47,24 @@ function publish(id, version, published, listed = true) {
 before(async () => {
     server = createServer((req, res) => {
         const path = req.url ?? '/';
+        if (req.method === 'POST' && path === '/v1/query') {
+            let text = '';
+            req.on('data', (chunk) => (text += chunk));
+            req.on('end', () => {
+                const { version, package: pkg } = JSON.parse(text);
+                if (pkg.name.startsWith('Down.')) {
+                    res.writeHead(500).end('{}');
+                    return;
+                }
+                res.writeHead(200, { 'content-type': 'application/json' });
+                if (pkg.name.startsWith('Garbled.')) {
+                    res.end('{"vulns":"none"}');
+                    return;
+                }
+                res.end(JSON.stringify({ vulns: advisories[`${pkg.ecosystem}:${pkg.name}@${version}`] ?? [] }));
+            });
+            return;
+        }
         requests.push(path);
         const match = /^\/([^/]+)\/([^/]+)\.json$/.exec(path);
         const key = match ? `${decodeURIComponent(match[1])}/${decodeURIComponent(match[2])}` : '';
@@ -108,6 +131,43 @@ function toolsWith(tools = {}) {
     );
 }
 
+function propsText(versions) {
+    return `<Project><ItemGroup>${Object.entries(versions)
+        .map(([id, version]) => `<PackageVersion Include="${id}" Version="${version}" />`)
+        .join('')}</ItemGroup></Project>`;
+}
+
+function toolsText(tools) {
+    return JSON.stringify({
+        version: 1,
+        isRoot: true,
+        tools: Object.fromEntries(Object.entries(tools).map(([id, version]) => [id, { version, commands: [id] }])),
+    });
+}
+
+/**
+ * A throwaway git repository whose first commit holds the base pins and whose
+ * second holds the head pins (`{ props, tools }`, each id to version). Returns
+ * the environment that points the gate at its files with `HEAD~1` as the base.
+ */
+function repositoryWith(base, head) {
+    const dir = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-git-'));
+    const git = (...args) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', dir, ...args], { stdio: 'ignore' });
+    git('init', '-q');
+    for (const pins of [base, head]) {
+        writeFileSync(resolve(dir, 'Directory.Packages.props'), propsText(pins.props ?? {}));
+        writeFileSync(resolve(dir, 'dotnet-tools.json'), toolsText(pins.tools ?? {}));
+        git('add', '-A');
+        git('commit', '-q', '--allow-empty', '-m', 'pins');
+    }
+    return {
+        EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES: resolve(dir, 'Directory.Packages.props'),
+        EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: resolve(dir, 'dotnet-tools.json'),
+        EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: 'HEAD~1',
+    };
+}
+
 /**
  * Run the gate. Asynchronous on purpose: the stand-in registry is served from
  * this same process, so a synchronous spawn would block the event loop and the
@@ -125,6 +185,8 @@ function run({ assets = assetsWith(), tools = toolsWith(), env = {}, nodeArgumen
                     EZCLASSIFY_DEPENDENCY_AGE_ASSETS: assets,
                     EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: tools,
                     EZCLASSIFY_DEPENDENCY_AGE_NUGET_REGISTRATION: registration,
+                    EZCLASSIFY_DEPENDENCY_AGE_ADVISORY_API: registration,
+                    EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: '',
                     ...env,
                 },
                 encoding: 'utf8',
@@ -304,5 +366,105 @@ globalThis.fetch = (url, init) => {
         const result = await run({ assets: resolve(tmpdir(), 'no-such-dir', 'project.assets.json') });
         assert.equal(result.status, 1, result.output);
         assert.match(result.output, /project\.assets\.json does not exist\. Run `dotnet restore EzClassify\.sln` first\./);
+    });
+});
+
+describe('dependency quarantine, security fixes and unchanged pins inside the window', () => {
+    const advisory = (id, extra = {}) => ({ id, ...extra });
+
+    /** Run the gate over one young package whose base pins `baseVersion` and whose head restores `headVersion`. */
+    const runFix = (id, baseVersion, headVersion, { tool = false } = {}) => {
+        publish(id, headVersion, isoDaysAgo(1));
+        const pins = (version) => (version === undefined ? {} : tool ? { tools: { [id]: version } } : { props: { [id]: version } });
+        const env = repositoryWith(pins(baseVersion), pins(headVersion));
+        return run({
+            assets: tool ? assetsWith() : assetsWith({ [`${id}/${headVersion}`]: 'package' }),
+            tools: tool ? env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS : toolsWith(),
+            env,
+        });
+    };
+
+    it('admits a young version that clears an advisory on the version it replaces', async () => {
+        advisories['NuGet:Fix.Package@1.0.0'] = [advisory('GHSA-aaaa-bbbb-cccc'), advisory('CVE-2026-0001')];
+        const result = await runFix('Fix.Package', '1.0.0', '1.0.1');
+        assert.equal(result.status, 0, result.output);
+        assert.match(
+            result.output,
+            /security fix: Fix\.Package@1\.0\.1 replaces 1\.0\.0 and clears CVE-2026-0001, GHSA-aaaa-bbbb-cccc\./,
+        );
+        assert.match(result.output, /Admitted 1 security fix\(es\) and 0 package\(s\) already pinned/);
+    });
+
+    it('admits a young pinned tool that clears an advisory on the version it replaces', async () => {
+        advisories['NuGet:fix-tool@1.0.0'] = [advisory('GHSA-dddd-eeee-ffff')];
+        const result = await runFix('fix-tool', '1.0.0', '1.0.1', { tool: true });
+        assert.equal(result.status, 0, result.output);
+        assert.match(result.output, /security fix: fix-tool@1\.0\.1 replaces 1\.0\.0 and clears GHSA-dddd-eeee-ffff\./);
+    });
+
+    it('refuses a young version when the version it replaces has no advisory', async () => {
+        const result = await runFix('Clean.Package', '1.0.0', '1.0.1');
+        assert.equal(result.status, 1, result.output);
+        assert.match(result.output, /Clean\.Package@1\.0\.1 \(.*\) published/);
+    });
+
+    it('refuses a young version that still has an advisory of its own', async () => {
+        advisories['NuGet:Still.Package@1.0.0'] = [advisory('GHSA-1111-2222-3333')];
+        advisories['NuGet:Still.Package@1.0.1'] = [advisory('GHSA-1111-2222-3333')];
+        const result = await runFix('Still.Package', '1.0.0', '1.0.1');
+        assert.equal(result.status, 1, result.output);
+        assert.doesNotMatch(result.output, /security fix/);
+    });
+
+    it('refuses a young package that is new on the head', async () => {
+        advisories['NuGet:New.Package@1.0.0'] = [advisory('GHSA-4444-5555-6666')];
+        const result = await runFix('New.Package', undefined, '1.0.1');
+        assert.equal(result.status, 1, result.output);
+        assert.doesNotMatch(result.output, /security fix/);
+    });
+
+    it('refuses without a readable base', async () => {
+        advisories['NuGet:Unbased.Package@1.0.0'] = [advisory('GHSA-7777-8888-9999')];
+        publish('Unbased.Package', '1.0.1', isoDaysAgo(1));
+        const env = repositoryWith({ props: { 'Unbased.Package': '1.0.0' } }, { props: { 'Unbased.Package': '1.0.1' } });
+        for (const baseRef of ['', 'no-such-ref']) {
+            const result = await run({
+                assets: assetsWith({ 'Unbased.Package/1.0.1': 'package' }),
+                tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
+                env: { ...env, EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: baseRef },
+            });
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /Unbased\.Package@1\.0\.1 \(.*\) published/);
+            assert.doesNotMatch(result.output, /security fix/);
+        }
+    });
+
+    it('ignores a withdrawn advisory on the version it replaces', async () => {
+        advisories['NuGet:Withdrawn.Package@1.0.0'] = [advisory('GHSA-0000-0000-0000', { withdrawn: '2026-11-01T00:00:00Z' })];
+        const result = await runFix('Withdrawn.Package', '1.0.0', '1.0.1');
+        assert.equal(result.status, 1, result.output);
+        assert.doesNotMatch(result.output, /security fix/);
+    });
+
+    it('fails and names the package when the advisory source is down or malformed', async () => {
+        for (const id of ['Down.Package', 'Garbled.Package']) {
+            const result = await runFix(id, '1.0.0', '1.0.1');
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, new RegExp(`${id}@1\\.0\\.1: the advisory source could not confirm a security fix`));
+        }
+    });
+
+    it('admits a young version the base already pins unchanged, asking no advisory source', async () => {
+        const result = await runFix('Down.Held.Package', '1.0.1', '1.0.1');
+        assert.equal(result.status, 0, result.output);
+        assert.match(result.output, /0 security fix\(es\) and 1 package\(s\) already pinned unchanged on the base/);
+        assert.doesNotMatch(result.output, /security fix:/);
+    });
+
+    it('refuses a young version the base pins at a different version without an advisory to clear', async () => {
+        // Same id, a newer version than the base pinned: not "unchanged".
+        const result = await runFix('Bumped.Package', '1.0.0', '1.0.2');
+        assert.equal(result.status, 1, result.output);
+        assert.match(result.output, /Bumped\.Package@1\.0\.2 \(.*\) published/);
     });
 });

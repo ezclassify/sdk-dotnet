@@ -23,6 +23,25 @@
  *   source is not a registry; a package it supplies is still dated against
  *   nuget.org by id and version.
  *
+ * The gate judges what a change brings into the tree. No NuGet lockfile is
+ * committed, so the base is what the repository does commit: the central
+ * package versions (`Directory.Packages.props`) and the pinned tool manifests,
+ * read at the merge base of HEAD and the base ref (`--base-ref`). A package
+ * inside the window that the base already pins at the same version is not
+ * entering in this change and is admitted without a query. nuget.org never
+ * serves different bytes for an id and version, so the version identifies the
+ * content. A transitive package has no base entry and is judged by the window
+ * alone.
+ *
+ * A package inside the window is otherwise admitted when it is a security fix
+ * for the version it replaces: the versions the base pins for that id which this
+ * restore no longer resolves. OSV is asked about those versions and the new one,
+ * and the new version is admitted when the old ones have at least one advisory
+ * between them and the new one has none. Withdrawn advisories are ignored. A new
+ * package, an unreadable base, a missing base ref or an advisory source that
+ * cannot answer leaves the package refused. OSV is asked only about packages
+ * inside the window.
+ *
  * Fails closed: a registry that cannot be read, a version with no publish time
  * (nuget.org gives an unlisted version none), or an unexpected restore graph is
  * a failure, never a silent pass. Every request has a timeout and the whole run
@@ -33,18 +52,23 @@
  *
  *     node scripts/check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...]
  *     [--tool-manifest=PATH,PATH,...] [--registration=URL]
+ *     [--central-packages=PATH] [--base-ref=REF] [--advisory-api=URL]
  *
  * Each flag also has an environment form, which is what the tests use:
  * `EZCLASSIFY_DEPENDENCY_AGE_DAYS`, `EZCLASSIFY_DEPENDENCY_AGE_ASSETS`,
  * `EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS` (both comma-separated), and
  * `EZCLASSIFY_DEPENDENCY_AGE_NUGET_REGISTRATION` (the registration base asked
- * for publish times). `EZCLASSIFY_DEPENDENCY_AGE_OVERALL_TIMEOUT_MS` shortens
- * the overall bound.
+ * for publish times), `EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES` (the central
+ * package versions file), `EZCLASSIFY_DEPENDENCY_AGE_BASE_REF` (the pull
+ * request's base commit; `BASE_SHA` is used when it is absent), and
+ * `EZCLASSIFY_DEPENDENCY_AGE_ADVISORY_API` (the OSV endpoint).
+ * `EZCLASSIFY_DEPENDENCY_AGE_OVERALL_TIMEOUT_MS` shortens the overall bound.
  *
  * @module
  */
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, relative, resolve } from 'node:path';
+import { basename, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
@@ -79,6 +103,15 @@ const DEFAULT_REGISTRATION = 'https://api.nuget.org/v3/registration5-gz-semver2'
 /** The feed restore uses by default, and the only http feed this gate can date. */
 const NUGET_ORG_FEED = 'https://api.nuget.org/v3/index.json';
 
+/** The OSV API, which answers which advisories affect one exact version. */
+const DEFAULT_ADVISORY_API = 'https://api.osv.dev';
+
+/** OSV's name for the NuGet ecosystem. */
+const OSV_ECOSYSTEM = 'NuGet';
+
+/** Pages of advisories read for one version before the answer is called malformed. */
+const MAX_ADVISORY_PAGES = 10;
+
 /**
  * Sent with every request. Names the tool and where it lives, nothing about the
  * person or machine running it.
@@ -92,13 +125,15 @@ const SOLUTION = 'EzClassify.sln';
 
 const DEFAULT_TOOL_MANIFESTS = ['docs/.config/dotnet-tools.json'];
 
+const DEFAULT_CENTRAL_PACKAGES = 'Directory.Packages.props';
+
 const USAGE =
-    'Usage: check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...] [--tool-manifest=PATH,PATH,...] [--registration=URL]';
+    'Usage: check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...] [--tool-manifest=PATH,PATH,...] [--registration=URL] [--central-packages=PATH] [--base-ref=REF] [--advisory-api=URL]';
 
 function parseArguments(argv) {
     const options = {};
     for (const argument of argv) {
-        const match = /^--(days|assets|tool-manifest|registration)=(.+)$/.exec(argument);
+        const match = /^--(days|assets|tool-manifest|registration|central-packages|base-ref|advisory-api)=(.+)$/.exec(argument);
         if (!match) {
             throw new Error(`Unrecognized argument "${argument}". ${USAGE}`);
         }
@@ -172,6 +207,24 @@ function resolveRegistration(options) {
         process.env.EZCLASSIFY_DEPENDENCY_AGE_NUGET_REGISTRATION ??
         DEFAULT_REGISTRATION;
     return raw.replace(/\/+$/, '');
+}
+
+function resolveAdvisoryApi(options) {
+    const raw =
+        options['advisory-api'] ??
+        process.env.EZCLASSIFY_DEPENDENCY_AGE_ADVISORY_API ??
+        DEFAULT_ADVISORY_API;
+    return raw.replace(/\/+$/, '');
+}
+
+function resolveCentralPackages(options) {
+    const raw =
+        options['central-packages'] ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES;
+    return resolve(raw || resolve(repositoryRoot, DEFAULT_CENTRAL_PACKAGES));
+}
+
+function resolveBaseRef(options) {
+    return options['base-ref'] ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_BASE_REF ?? process.env.BASE_SHA;
 }
 
 function readRequired(path, hint = '') {
@@ -266,14 +319,20 @@ function addPackage(packages, entry) {
 }
 
 /**
- * GET a JSON document with the per-request timeout and the run's overall
- * bound. Any failure is thrown with a message naming the package.
+ * GET a JSON document (POST when `body` is given) with the per-request timeout
+ * and the run's overall bound. Any failure is thrown with a message naming the
+ * package.
  */
-async function fetchJson(url, what, deadline) {
+async function fetchJson(url, what, deadline, body) {
     let response;
     try {
         response = await fetch(url, {
-            headers: { accept: 'application/json', 'user-agent': USER_AGENT },
+            ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
+            headers: {
+                accept: 'application/json',
+                'user-agent': USER_AGENT,
+                ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            },
             signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), deadline]),
         });
     } catch (cause) {
@@ -315,6 +374,119 @@ async function fetchPublishTime(registration, entry, deadline) {
 }
 
 /**
+ * Ids of the advisories OSV records against one exact version, withdrawn ones
+ * left out. An answer that is not the documented shape throws, so a broken
+ * source can never read as "no advisories".
+ */
+async function fetchAdvisoryIds(advisoryApi, entry, version, deadline) {
+    const what = `advisories for ${entry.id}@${version}`;
+    const ids = new Set();
+    let pageToken;
+    for (let page = 0; page < MAX_ADVISORY_PAGES; page += 1) {
+        const document = await fetchJson(`${advisoryApi}/v1/query`, what, deadline, {
+            version,
+            package: { name: entry.id, ecosystem: OSV_ECOSYSTEM },
+            ...(pageToken === undefined ? {} : { page_token: pageToken }),
+        });
+        const vulns = document?.vulns ?? [];
+        if (document === null || typeof document !== 'object' || !Array.isArray(vulns)) {
+            throw new Error(`${advisoryApi} sent a malformed answer for ${what}`);
+        }
+        for (const vuln of vulns) {
+            if (typeof vuln?.id !== 'string') {
+                throw new Error(`${advisoryApi} sent an advisory without an id for ${what}`);
+            }
+            if (vuln.withdrawn === undefined) ids.add(vuln.id);
+        }
+        pageToken = document.next_page_token;
+        if (typeof pageToken !== 'string' || pageToken === '') return ids;
+    }
+    throw new Error(`${advisoryApi} sent more than ${MAX_ADVISORY_PAGES} pages for ${what}`);
+}
+
+/** One git command in the directory of a file; throws when git fails. */
+function git(directory, ...args) {
+    return execFileSync('git', ['-C', directory, ...args], {
+        encoding: 'utf8',
+        timeout: REQUEST_TIMEOUT_MS,
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'ignore'],
+    });
+}
+
+/** A committed file as it was at the merge base of HEAD and `baseRef`, or null. */
+function readBaseFile(filePath, baseRef) {
+    if (!baseRef) return null;
+    try {
+        const directory = dirname(filePath);
+        const base = git(directory, 'merge-base', 'HEAD', baseRef).trim();
+        return git(directory, 'show', `${base}:./${basename(filePath)}`);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The versions the base pins for each package id, lowercase `id -> Set(version)`:
+ * the central package versions and the pinned tools. Null when any of those
+ * files cannot be read on the base.
+ */
+function baseVersions(baseRef, centralPackages, manifestPaths) {
+    const versions = new Map();
+    const add = (id, version) => {
+        const key = id.toLowerCase();
+        if (!versions.has(key)) versions.set(key, new Set());
+        versions.get(key).add(version.toLowerCase());
+    };
+    try {
+        const props = readBaseFile(centralPackages, baseRef);
+        if (props === null) return null;
+        for (const [, attributes] of props.matchAll(/<PackageVersion\b([^>]*)>/g)) {
+            const id = /\b(?:Include|Update)="([^"]+)"/.exec(attributes)?.[1];
+            const version = /\bVersion="([^"]+)"/.exec(attributes)?.[1];
+            if (id !== undefined && version !== undefined) add(id, version);
+        }
+        for (const path of manifestPaths) {
+            const text = readBaseFile(path, baseRef);
+            if (text === null) return null;
+            for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
+                if (typeof tool?.version === 'string') add(id, tool.version);
+            }
+        }
+    } catch {
+        return null;
+    }
+    return versions;
+}
+
+/**
+ * Decide whether a package inside the window is a security fix. Returns
+ * `{ replaced, cleared }` when it is, `null` when it is not, and `{ reason }`
+ * when the advisory source could not say. The replaced versions are the ones the
+ * base pins for this id that the restore no longer resolves.
+ */
+async function findSecurityFix(entry, baseVersionsOfId, currentVersionsOfId, advisoryApi, deadline) {
+    const replaced = [...(baseVersionsOfId ?? [])].filter((version) => !currentVersionsOfId.has(version));
+    if (replaced.length === 0) return null;
+    try {
+        const cleared = new Set();
+        for (const version of replaced) {
+            for (const id of await fetchAdvisoryIds(advisoryApi, entry, version, deadline)) cleared.add(id);
+        }
+        if (cleared.size === 0) return null;
+        const remaining = await fetchAdvisoryIds(advisoryApi, entry, entry.version, deadline);
+        if (remaining.size > 0) return null;
+        return { replaced, cleared: [...cleared].sort() };
+    } catch (cause) {
+        return {
+            reason:
+                'the advisory source could not confirm a security fix: ' +
+                `${deadline.aborted ? 'the run passed its time bound' : cause instanceof Error ? cause.message : String(cause)}`,
+        };
+    }
+}
+
+/**
  * Run `worker` over `items` with at most `limit` in flight. The worker must not
  * throw; it reports failure in its result.
  */
@@ -340,9 +512,13 @@ async function main() {
     const quarantineDays = resolveQuarantineDays(options);
     const overallTimeoutMs = resolveOverallTimeout();
     const registration = resolveRegistration(options);
+    const advisoryApi = resolveAdvisoryApi(options);
+    const baseRef = resolveBaseRef(options);
+    const centralPackages = resolveCentralPackages(options);
+    const toolManifests = resolveToolManifests(options);
 
     const restored = collectRestoredPackages(resolveAssetsPaths(options));
-    const tools = collectTools(resolveToolManifests(options), restored.packages);
+    const tools = collectTools(toolManifests, restored.packages);
     const packages = [...restored.packages.values()];
 
     const summary =
@@ -351,6 +527,9 @@ async function main() {
 
     const unknown = [...restored.refused];
     const violations = [];
+    const young = [];
+    let securityFixes = 0;
+    let alreadyPinned = 0;
 
     if (quarantineDays === 0) {
         console.log(`Dependency quarantine window is 0 days; nothing to check (${summary}).`);
@@ -391,10 +570,40 @@ async function main() {
                 continue;
             }
             if (publishedAt > cutoff) {
-                violations.push({
+                young.push({
                     ...result,
                     clears: new Date(publishedAt + quarantineDays * MILLISECONDS_PER_DAY).toISOString(),
                 });
+            }
+        }
+
+        if (young.length > 0) {
+            const base = baseVersions(baseRef, centralPackages, toolManifests);
+            const current = new Map();
+            for (const { id, version } of packages) {
+                const key = id.toLowerCase();
+                if (!current.has(key)) current.set(key, new Set());
+                current.get(key).add(version.toLowerCase());
+            }
+            for (const violation of young) {
+                const { entry } = violation;
+                const key = entry.id.toLowerCase();
+                const pinned = base?.get(key);
+                if (pinned?.has(entry.version.toLowerCase())) {
+                    alreadyPinned += 1;
+                    continue;
+                }
+                const fix = await findSecurityFix(entry, pinned, current.get(key), advisoryApi, overall.signal);
+                if (fix === null) {
+                    violations.push(violation);
+                } else if (fix.reason !== undefined) {
+                    unknown.push({ entry, reason: fix.reason });
+                } else {
+                    securityFixes += 1;
+                    console.log(
+                        `Dependency quarantine security fix: ${label(entry)} replaces ${fix.replaced.join(', ')} and clears ${fix.cleared.join(', ')}.`,
+                    );
+                }
             }
         }
     }
@@ -426,7 +635,10 @@ async function main() {
     if (quarantineDays === 0) return;
 
     console.log(
-        `Dependency quarantine passed: ${summary}. Every checked package is older than ${quarantineDays} day(s).`,
+        `Dependency quarantine passed: ${summary}. ` +
+            (securityFixes > 0 || alreadyPinned > 0
+                ? `Admitted ${securityFixes} security fix(es) and ${alreadyPinned} package(s) already pinned unchanged on the base; every other checked package is older than ${quarantineDays} day(s).`
+                : `Every checked package is older than ${quarantineDays} day(s).`),
     );
 }
 
