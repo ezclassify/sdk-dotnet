@@ -42,6 +42,17 @@
  * cannot answer leaves the package refused. OSV is asked only about packages
  * inside the window.
  *
+ * With no base ref given, the gate finds its base from the GitHub Actions
+ * environment. A pull request run fetches the tip of the branch
+ * `GITHUB_BASE_REF` names; a push run takes `before` from the event file at
+ * `GITHUB_EVENT_PATH` (an all-zero sha, a new branch, names no base) and
+ * fetches that commit when the checkout lacks it. Each fetch is `git fetch
+ * --no-tags --depth=1 origin` for that one ref or commit. A shallow clone
+ * cannot compute a merge base, so a discovered base is compared as its own tip.
+ * A given base ref keeps the merge base and falls back to the ref's tip when
+ * history cannot produce one. A base that cannot be found admits nothing, and
+ * the gate says so in one line.
+ *
  * Fails closed: a registry that cannot be read, a version with no publish time
  * (nuget.org gives an unlisted version none), or an unexpected restore graph is
  * a failure, never a silent pass. Every request has a timeout and the whole run
@@ -414,13 +425,59 @@ function git(directory, ...args) {
     });
 }
 
-/** A committed file as it was at the merge base of HEAD and `baseRef`, or null. */
-function readBaseFile(filePath, baseRef) {
-    if (!baseRef) return null;
+/**
+ * The commit this run is compared against when no base was given, found from
+ * the GitHub Actions environment, or null. A pull request run names its target
+ * branch in `GITHUB_BASE_REF`; a push run carries the previous tip as `before`
+ * in the event file, which is all zeros for a new branch. The default shallow
+ * checkout holds neither commit, so it is fetched alone, at depth 1.
+ */
+function discoverBaseCommit(directory) {
     try {
-        const directory = dirname(filePath);
-        const base = git(directory, 'merge-base', 'HEAD', baseRef).trim();
-        return git(directory, 'show', `${base}:./${basename(filePath)}`);
+        const branch = process.env.GITHUB_BASE_REF;
+        if (branch) {
+            git(directory, 'fetch', '--no-tags', '--depth=1', 'origin', branch);
+            return git(directory, 'rev-parse', 'FETCH_HEAD^{commit}').trim();
+        }
+        const eventPath = process.env.GITHUB_EVENT_PATH;
+        if (!eventPath) return null;
+        const before = JSON.parse(readFileSync(eventPath, 'utf8'))?.before;
+        if (typeof before !== 'string' || !/^[0-9a-f]{40,64}$/.test(before)) return null;
+        if (/^0+$/.test(before)) return null;
+        try {
+            git(directory, 'cat-file', '-e', `${before}^{commit}`);
+        } catch {
+            git(directory, 'fetch', '--no-tags', '--depth=1', 'origin', before);
+        }
+        return before;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The commit whose files are the base: for a given ref, the merge base with
+ * HEAD, or the ref's own tip when a shallow history has no merge base; with no
+ * ref, whatever `discoverBaseCommit` finds, compared as its tip because a
+ * shallow clone cannot compute a merge base. Null when there is none.
+ */
+function resolveBaseCommit(directory, baseRef) {
+    try {
+        if (!baseRef) return discoverBaseCommit(directory);
+        try {
+            return git(directory, 'merge-base', 'HEAD', baseRef).trim();
+        } catch {
+            return git(directory, 'rev-parse', `${baseRef}^{commit}`).trim();
+        }
+    } catch {
+        return null;
+    }
+}
+
+/** A committed file as it was at `commit`, or null. */
+function readBaseFile(filePath, commit) {
+    try {
+        return git(dirname(filePath), 'show', `${commit}:./${basename(filePath)}`);
     } catch {
         return null;
     }
@@ -439,7 +496,9 @@ function baseVersions(baseRef, centralPackages, manifestPaths) {
         versions.get(key).add(version.toLowerCase());
     };
     try {
-        const props = readBaseFile(centralPackages, baseRef);
+        const commit = resolveBaseCommit(dirname(centralPackages), baseRef);
+        if (!commit) return null;
+        const props = readBaseFile(centralPackages, commit);
         if (props === null) return null;
         for (const [, attributes] of props.matchAll(/<PackageVersion\b([^>]*)>/g)) {
             const id = /\b(?:Include|Update)="([^"]+)"/.exec(attributes)?.[1];
@@ -447,7 +506,7 @@ function baseVersions(baseRef, centralPackages, manifestPaths) {
             if (id !== undefined && version !== undefined) add(id, version);
         }
         for (const path of manifestPaths) {
-            const text = readBaseFile(path, baseRef);
+            const text = readBaseFile(path, commit);
             if (text === null) return null;
             for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
                 if (typeof tool?.version === 'string') add(id, tool.version);
@@ -579,6 +638,11 @@ async function main() {
 
         if (young.length > 0) {
             const base = baseVersions(baseRef, centralPackages, toolManifests);
+            if (base === null) {
+                console.error(
+                    'Dependency quarantine: the base could not be read, so no security fix or unchanged version is admitted.',
+                );
+            }
             const current = new Map();
             for (const { id, version } of packages) {
                 const key = id.toLowerCase();

@@ -187,6 +187,9 @@ function run({ assets = assetsWith(), tools = toolsWith(), env = {}, nodeArgumen
                     EZCLASSIFY_DEPENDENCY_AGE_NUGET_REGISTRATION: registration,
                     EZCLASSIFY_DEPENDENCY_AGE_ADVISORY_API: registration,
                     EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: '',
+                    BASE_SHA: '',
+                    GITHUB_BASE_REF: '',
+                    GITHUB_EVENT_PATH: '',
                     ...env,
                 },
                 encoding: 'utf8',
@@ -413,14 +416,14 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         advisories['NuGet:Still.Package@1.0.1'] = [advisory('GHSA-1111-2222-3333')];
         const result = await runFix('Still.Package', '1.0.0', '1.0.1');
         assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix/);
+        assert.doesNotMatch(result.output, /security fix:/);
     });
 
     it('refuses a young package that is new on the head', async () => {
         advisories['NuGet:New.Package@1.0.0'] = [advisory('GHSA-4444-5555-6666')];
         const result = await runFix('New.Package', undefined, '1.0.1');
         assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix/);
+        assert.doesNotMatch(result.output, /security fix:/);
     });
 
     it('refuses without a readable base', async () => {
@@ -435,7 +438,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             });
             assert.equal(result.status, 1, result.output);
             assert.match(result.output, /Unbased\.Package@1\.0\.1 \(.*\) published/);
-            assert.doesNotMatch(result.output, /security fix/);
+            assert.doesNotMatch(result.output, /security fix:/);
         }
     });
 
@@ -443,7 +446,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         advisories['NuGet:Withdrawn.Package@1.0.0'] = [advisory('GHSA-0000-0000-0000', { withdrawn: '2026-11-01T00:00:00Z' })];
         const result = await runFix('Withdrawn.Package', '1.0.0', '1.0.1');
         assert.equal(result.status, 1, result.output);
-        assert.doesNotMatch(result.output, /security fix/);
+        assert.doesNotMatch(result.output, /security fix:/);
     });
 
     it('fails and names the package when the advisory source is down or malformed', async () => {
@@ -466,5 +469,87 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         const result = await runFix('Bumped.Package', '1.0.0', '1.0.2');
         assert.equal(result.status, 1, result.output);
         assert.match(result.output, /Bumped\.Package@1\.0\.2 \(.*\) published/);
+    });
+
+    describe('base discovery from the CI environment', () => {
+        const git = (dir, ...args) =>
+            execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', dir, ...args], {
+                encoding: 'utf8',
+                stdio: ['ignore', 'pipe', 'ignore'],
+            }).trim();
+
+        /**
+         * A shallow clone, as actions/checkout leaves one, whose origin has
+         * since gained a base commit (`main`) the clone does not hold. The
+         * clone's own head commit pins `head`. Returns the clone's environment
+         * for the gate and the base commit's sha.
+         */
+        function shallowClone(id, baseVersion, headVersion) {
+            const origin = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-origin-'));
+            git(origin, 'init', '-q', '-b', 'main');
+            git(origin, 'commit', '-q', '--allow-empty', '-m', 'initial');
+            const clone = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-clone-'));
+            execFileSync('git', ['clone', '-q', '--depth=1', `file://${origin}`, clone]);
+            writeFileSync(resolve(origin, 'Directory.Packages.props'), propsText({ [id]: baseVersion }));
+            writeFileSync(resolve(origin, 'dotnet-tools.json'), toolsText({}));
+            git(origin, 'add', '-A');
+            git(origin, 'commit', '-q', '-m', 'base');
+            writeFileSync(resolve(clone, 'Directory.Packages.props'), propsText({ [id]: headVersion }));
+            writeFileSync(resolve(clone, 'dotnet-tools.json'), toolsText({}));
+            git(clone, 'add', '-A');
+            git(clone, 'commit', '-q', '-m', 'head');
+            return {
+                env: {
+                    EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES: resolve(clone, 'Directory.Packages.props'),
+                    EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: resolve(clone, 'dotnet-tools.json'),
+                },
+                baseSha: git(origin, 'rev-parse', 'HEAD'),
+            };
+        }
+
+        const eventFile = (before) => {
+            const file = resolve(mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-event-')), 'event.json');
+            writeFileSync(file, JSON.stringify({ before }));
+            return file;
+        };
+
+        function fixture(id) {
+            publish(id, '1.0.1', isoDaysAgo(1));
+            advisories[`NuGet:${id}@1.0.0`] = [{ id: 'GHSA-ci00-ci00-ci00' }];
+            return shallowClone(id, '1.0.0', '1.0.1');
+        }
+
+        const runIn = (id, { env }, extra) =>
+            run({ assets: assetsWith({ [`${id}/1.0.1`]: 'package' }), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env: { ...env, ...extra } });
+
+        it('fetches the pull request target branch named by GITHUB_BASE_REF', async () => {
+            const result = await runIn('Pr.Package', fixture('Pr.Package'), { GITHUB_BASE_REF: 'main' });
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /security fix: Pr\.Package@1\.0\.1/);
+        });
+
+        it('fetches the commit the push event file names as before', async () => {
+            const fixed = fixture('Push.Package');
+            const result = await runIn('Push.Package', fixed, { GITHUB_EVENT_PATH: eventFile(fixed.baseSha) });
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /security fix: Push\.Package@1\.0\.1/);
+        });
+
+        it('ignores an all-zero before and says the base could not be read', async () => {
+            const result = await runIn('Zero.Package', fixture('Zero.Package'), {
+                GITHUB_EVENT_PATH: eventFile('0'.repeat(40)),
+            });
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /Zero\.Package@1\.0\.1/);
+            assert.match(result.output, /the base could not be read/);
+        });
+
+        it('refuses when the base cannot be fetched', async () => {
+            const result = await runIn('Nofetch.Package', fixture('Nofetch.Package'), { GITHUB_BASE_REF: 'no-such-branch' });
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /Nofetch\.Package@1\.0\.1/);
+            assert.match(result.output, /the base could not be read/);
+            assert.doesNotMatch(result.output, /security fix:/);
+        });
     });
 });
