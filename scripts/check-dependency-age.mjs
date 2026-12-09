@@ -45,8 +45,12 @@
  * version exists and sits at or below the candidate, an open interval or one
  * closed by `last_affected` or `limit` is no evidence, and the candidate lies
  * outside every range and `versions` list of every entry for the package; no
- * range is unevaluable (any type but SEMVER and ECOSYSTEM, an unparseable
- * event, no `introduced`); and OSV holds no active advisory for the candidate.
+ * SEMVER or ECOSYSTEM range is unevaluable (an unparseable event, no
+ * `introduced`); and OSV holds no active advisory for the candidate. Ranges of
+ * other types (GIT) carry commit hashes, give no evidence and are skipped; the
+ * advisory is judged on the SEMVER and ECOSYSTEM ranges beside them. Versions
+ * compare by NuGet equality, so a base pin of `1.0` and a restored `1.0.0` are
+ * the same version.
  * Versions are ordered by NuGet's own rules (`nuget-version.mjs`). A new
  * package, an unreadable base, a missing base or an advisory source that cannot
  * answer, or answers a shape other than the documented one, leaves the package
@@ -59,9 +63,10 @@
  * commit is compared, never a moving branch tip. When the checkout lacks it, it
  * is fetched alone with `git fetch --no-tags --depth=1 origin <sha>`; a commit
  * that still cannot be read is no base. A shallow clone cannot compute a merge
- * base, so a discovered base is compared as itself. A given base ref keeps the
- * merge base and falls back to the ref's tip when history cannot produce one. A
- * base that cannot be found admits nothing, and the gate says so in one line.
+ * base, so a discovered base is compared as itself. A given base ref is
+ * compared at its merge base with HEAD; when history cannot produce one there
+ * is no base. A base that cannot be found admits nothing, and the gate says so
+ * in one line.
  *
  * Fails closed: a registry that cannot be read, a version with no publish time
  * (nuget.org gives an unlisted version none), or an unexpected restore graph is
@@ -487,9 +492,9 @@ async function fetchAdvisoryRecord(advisoryApi, id, deadline) {
  * Only `affected` entries that name this package (NuGet ids compare without
  * regard to case) and the NuGet ecosystem count. Returns
  * - `{ kind: 'unproven' }` when the record cannot be settled: a matching entry
- *   has a range this gate cannot evaluate (any type but SEMVER and ECOSYSTEM,
- *   `last_affected`, `limit`, a version NuGet cannot parse, no `introduced`
- *   event, a malformed shape), a matching entry affects the candidate by range
+ *   has a SEMVER or ECOSYSTEM range this gate cannot evaluate (`last_affected`,
+ *   `limit`, a version NuGet cannot parse, no `introduced` event, a malformed
+ *   shape), a matching entry affects the candidate by range
  *   or `versions` list, or the replaced version is affected without a `fixed`
  *   event that closes its own interval and sits at or below the candidate;
  * - `{ kind: 'unrelated' }` when every matching entry evaluates and none
@@ -499,7 +504,7 @@ async function fetchAdvisoryRecord(advisoryApi, id, deadline) {
  *
  * A fix closing a different interval proves a different transition and is not
  * credited. A `versions` list can show the replaced version affected but gives no
- * fix.
+ * fix. GIT ranges carry commit hashes and play no part.
  */
 function judgeAdvisory(record, entry, replacedText, candidateText) {
     const replaced = parseNuGetVersion(replacedText);
@@ -516,15 +521,15 @@ function judgeAdvisory(record, entry, replacedText, candidateText) {
         const listedContains = (version) =>
             listed.some((item) => {
                 const parsed = parseNuGetVersion(item);
-                return parsed === null ? item === version.text : compareNuGetVersions(parsed, version.parsed) === 0;
+                return parsed !== null && compareNuGetVersions(parsed, version.parsed) === 0;
             });
-        if (listedContains({ text: candidateText, parsed: candidate })) return { kind: 'unproven' };
-        let contains = listedContains({ text: replacedText, parsed: replaced });
+        if (listedContains({ parsed: candidate })) return { kind: 'unproven' };
+        let contains = listedContains({ parsed: replaced });
         let fixedFromRange = true;
         let intervals = false;
         for (const range of affected.ranges ?? []) {
             if (!isPlainObject(range)) return { kind: 'unproven' };
-            if (range.type !== 'SEMVER' && range.type !== 'ECOSYSTEM') return { kind: 'unproven' };
+            if (range.type !== 'SEMVER' && range.type !== 'ECOSYSTEM') continue;
             const events = parseRangeEvents(range.events);
             if (events === null) return { kind: 'unproven' };
             if (affectedByEvents(events, candidate)) return { kind: 'unproven' };
@@ -640,18 +645,14 @@ function discoverBaseCommit(directory) {
 
 /**
  * The commit whose files are the base: for a given ref, the merge base with
- * HEAD, or the ref's own tip when a shallow history has no merge base; with no
- * ref, the event's exact commit from `discoverBaseCommit`, compared as itself
- * because a shallow clone cannot compute a merge base. Null when there is none.
+ * HEAD; with no ref, the event's exact commit from `discoverBaseCommit`,
+ * compared as itself because a shallow clone cannot compute a merge base. Null
+ * when there is none.
  */
 function resolveBaseCommit(directory, baseRef) {
     try {
         if (!baseRef) return discoverBaseCommit(directory);
-        try {
-            return git(directory, 'merge-base', 'HEAD', baseRef).trim();
-        } catch {
-            return git(directory, 'rev-parse', `${baseRef}^{commit}`).trim();
-        }
+        return git(directory, 'merge-base', 'HEAD', baseRef).trim();
     } catch {
         return null;
     }
@@ -716,10 +717,11 @@ function parsePins(kind, text) {
 async function judgeYoungEntry(entry, view, advisoryApi, deadline) {
     const key = entry.id.toLowerCase();
     const candidate = entry.version.toLowerCase();
-    if (view.base?.get(key)?.has(candidate)) return { unchanged: true };
+    const holds = (versions, version) => [...(versions ?? [])].some((held) => sameVersion(held, version));
+    if (holds(view.base?.get(key), candidate)) return { unchanged: true };
     if (parseNuGetVersion(entry.version) === null || !view.base) return null;
     const replaced = [...(view.base.get(key) ?? [])].filter(
-        (version) => version !== candidate && !view.current.get(key)?.has(version),
+        (version) => !sameVersion(version, candidate) && !holds(view.current.get(key), version),
     );
     if (replaced.length === 0 || replaced.some((version) => parseNuGetVersion(version) === null)) return null;
     try {
@@ -742,6 +744,17 @@ async function judgeYoungEntry(entry, view, advisoryApi, deadline) {
                 `${deadline.aborted ? 'the run passed its time bound' : cause instanceof Error ? cause.message : String(cause)}`,
         };
     }
+}
+
+/**
+ * True when two pinned version strings name the same NuGet version (`1.0` and
+ * `1.0.0.0` do). A string NuGet cannot parse only equals itself.
+ */
+function sameVersion(a, b) {
+    const left = parseNuGetVersion(a);
+    const right = parseNuGetVersion(b);
+    if (left === null || right === null) return a === b;
+    return compareNuGetVersions(left, right) === 0;
 }
 
 /**

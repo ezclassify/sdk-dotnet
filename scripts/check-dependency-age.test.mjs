@@ -495,6 +495,14 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         }]));
     });
 
+    it('skips a GIT range and judges the ECOSYSTEM range beside it', async () => {
+        const record = osv('GHSA-gits-gits-gits', 'Gitside.Package', upTo('1.0.1'));
+        record.affected[0].ranges.push({ type: 'GIT', repo: 'https://example.test/r', events: [{ introduced: '0' }, { fixed: 'abcdef' }] });
+        const result = await fixScenario('Gitside.Package', [record]);
+        assert.equal(result.status, 0, result.output);
+        assert.match(result.output, /GHSA-gits-gits-gits fixed in 1\.0\.1/);
+    });
+
     it('refuses when one of two advisories lacks fix evidence', async () => {
         refusedWithoutFix(await fixScenario('Half.Package', [
             osv('GHSA-half-half-hal1', 'Half.Package', upTo('1.0.1')),
@@ -619,6 +627,12 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         assert.doesNotMatch(result.output, /security fix:/);
     });
 
+    it('treats a base pin and a restored version that NuGet reads as equal as unchanged', async () => {
+        const result = await runPins('Short.Held.Package', '1.0', '1.0.0');
+        assert.equal(result.status, 0, result.output);
+        assert.match(result.output, /0 security fix\(es\) and 1 package\(s\) already pinned unchanged on the base/);
+    });
+
     it('refuses a young version the base pins at a different version without an advisory to clear', async () => {
         refusedWithoutFix(await runPins('Bumped.Package', '1.0.0', '1.0.2'));
     });
@@ -717,6 +731,16 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             const result = await runIn('Nofetch.Package', fixture('Nofetch.Package'), {
                 GITHUB_EVENT_PATH: eventFile({ before: 'a'.repeat(40) }),
             });
+            refusedWithoutFix(result);
+            assert.match(result.output, /the base could not be read/);
+        });
+
+        it('admits nothing when a given base ref has no merge base with HEAD', async () => {
+            const fixed = fixture('Nomerge.Package');
+            const clone = dirname(fixed.env.EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES);
+            git(clone, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', fixed.baseSha);
+            git(clone, 'branch', 'unrelated-base', fixed.baseSha);
+            const result = await runIn('Nomerge.Package', fixed, { EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: 'unrelated-base' });
             refusedWithoutFix(result);
             assert.match(result.output, /the base could not be read/);
         });
