@@ -812,6 +812,12 @@ public sealed record GuideRuleView
 
     /// <summary>Optional rationale text from the rule definition.</summary>
     public string? Rationale { get; set; }
+
+    /// <summary>The rule's own reference in its guide, such as an item number. Shown with the guide's name when the rule may apply.</summary>
+    public string? Reference { get; set; }
+
+    /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
+    public GuideDuration? Duration { get; set; }
 }
 
 /// <summary>
@@ -872,15 +878,20 @@ public sealed record MarkingValidation
 public sealed record UnmarkedSpan
 {
     /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="scopeId"><c>unmarked-</c> followed by the span's one-based position among the unmarked spans. Guide results for the span carry the same id.</param>
     /// <param name="start">Zero-based inclusive offset in the accepted document.</param>
     /// <param name="end">Zero-based exclusive offset in the accepted document.</param>
     /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
-    public UnmarkedSpan(int start, int end, string offsetEncoding)
+    public UnmarkedSpan(string scopeId, int start, int end, string offsetEncoding)
     {
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Start = start;
         End = end;
         OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
     }
+
+    /// <summary><c>unmarked-</c> followed by the span's one-based position among the unmarked spans. Guide results for the span carry the same id.</summary>
+    public string ScopeId { get; }
 
     /// <summary>Zero-based inclusive offset in the accepted document.</summary>
     public int Start { get; }
@@ -1021,7 +1032,7 @@ public sealed record DocumentAuditReport
     /// <param name="proceduralFlags">Stable authored-procedure findings.</param>
     /// <param name="overallVerdict">Verdict derived only from authored structural dimensions.</param>
     /// <param name="documentDigest">SHA-256 digest of the exact accepted UTF-8 document bytes.</param>
-    /// <param name="limitations">Document-level assessment limitations.</param>
+    /// <param name="limitations">Document-level assessment limitations. With scope <c>guide</c>, a code is one of: <c>duration-not-resolved</c> (a duration in years and no <c>documentDate</c>, or an end date that cannot be represented), <c>duration-not-combined</c> (differing events, a date and an event, or contributing rules that do not all state a duration), <c>basis-not-combined</c> (several bases, and no concept for them), or <c>fact-not-written</c> (the guidance states a fact in a category that no output the scheme declares writes, so no text shows it; the reason names the category).</param>
     /// <param name="vocabulary">Scheme-provided display vocabulary.</param>
     /// <param name="guideAssessment">Guide compilation dimension, or null when no guide applies.</param>
     public DocumentAuditReport(DocumentMarkingRequirements markingRequirements, string? whole, IReadOnlyList<AuditWhole> wholes, MarkingValidation? wholeValidation, IReadOnlyList<AuditPart> parts, CoverageReport? wholeCoversParts, IReadOnlyList<UnmarkedSpan> unmarkedSpans, IReadOnlyList<string> proceduralFlags, AuditVerdict overallVerdict, string documentDigest, IReadOnlyList<AssessmentLimitation> limitations, IReadOnlyDictionary<string, Term>? vocabulary, DocumentGuideAssessment? guideAssessment)
@@ -1071,7 +1082,7 @@ public sealed record DocumentAuditReport
     /// <summary>SHA-256 digest of the exact accepted UTF-8 document bytes.</summary>
     public string DocumentDigest { get; }
 
-    /// <summary>Document-level assessment limitations.</summary>
+    /// <summary>Document-level assessment limitations. With scope <c>guide</c>, a code is one of: <c>duration-not-resolved</c> (a duration in years and no <c>documentDate</c>, or an end date that cannot be represented), <c>duration-not-combined</c> (differing events, a date and an event, or contributing rules that do not all state a duration), <c>basis-not-combined</c> (several bases, and no concept for them), or <c>fact-not-written</c> (the guidance states a fact in a category that no output the scheme declares writes, so no text shows it; the reason names the category).</summary>
     public IReadOnlyList<AssessmentLimitation> Limitations { get; }
 
     /// <summary>Scheme-provided display vocabulary.</summary>

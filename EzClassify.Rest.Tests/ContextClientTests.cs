@@ -74,7 +74,7 @@ internal sealed class CtxMockHandler : HttpMessageHandler
         var flatResource = Array.Exists(FlatSchemeResources, suffix => path.Contains(suffix));
         if (status == HttpStatusCode.OK
             && !flatResource
-            && (path.Contains("/scheme/") || path.Contains("/guide/") || path.Contains("/access/") || path.Contains("/crosswalk/"))
+            && (path.Contains("/scheme/") || path.Contains("/guide/") || path.Contains("/access/") || path.Contains("/crosswalk/") || path.Contains("/document/"))
             && !respBody.Contains("\"resolution\""))
         {
             respBody = """{"resolution":{"contextId":"acme-marking","resolvedVersion":"1.0.0","artifacts":[]},"result":"""
@@ -2147,7 +2147,7 @@ public class ContextClientTests
                                                "appliedFixes": [ { "ruleId": "_recognition_case", "action": "reorder", "message": "Read s as S (case)." } ],
                                                "rendered": "S" } } ],
                   "wholeCoversParts": { "covered": true, "missing": [], "missingLabels": [], "excess": [], "excessLabels": [], "rendered": "RS/SO" },
-                  "unmarkedSpans": [ { "start": 20, "end": 25, "offsetEncoding":"utf-8-bytes" } ],
+                  "unmarkedSpans": [ { "scopeId": "unmarked-1", "start": 20, "end": 25, "offsetEncoding":"utf-8-bytes" } ],
                   "proceduralFlags": ["unmarked-content"], "overallVerdict": "mixed", "vocabulary":null,
                   "documentDigest":"sha256:doc", "guideAssessment":null,"markingRequirements":{"whole":false,"part":false}, "limitations":[] } }
                 """),
@@ -2196,26 +2196,6 @@ public class ContextClientTests
         {
             var ex = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Scheme!.ProcessAsync("H"));
             Assert.Contains("404", ex.Message);
-        }
-    }
-
-    [Theory]
-    [InlineData("stale-guide-determination")]
-    [InlineData("stale-manual-selection")]
-    public async Task DocumentConflict_PreservesStatusCodeAndStableDetail(string detail)
-    {
-        var routes = new Dictionary<string, (HttpStatusCode, string)>
-        {
-            ["/document/audit"] = (HttpStatusCode.Conflict, $$"""{"error":"stale determination","code":"INVALID_INPUT","detail":"{{detail}}"}"""),
-        };
-        var (client, _) = await CtxClientFactory.ConnectAsync(routes);
-        using (client)
-        {
-            var ex = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.Document!.AuditAsync("document"));
-            Assert.Equal(409, ex.StatusCode);
-            Assert.Equal("INVALID_INPUT", ex.Code);
-            Assert.Equal(detail, ex.Detail);
-            Assert.Contains("stale determination", ex.ResponseBody);
         }
     }
 

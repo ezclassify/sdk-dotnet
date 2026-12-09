@@ -19,6 +19,7 @@ namespace EzClassify.Tests;
 internal static class CachePlanCalls
 {
     private const string Clearance = """{"clearance":"OPEN"}""";
+    private const string RecordText = "LOW\nThe launch date is in the handbook.";
     private const string Releasable = "OPEN\nThis document is releasable.";
     private static readonly Assertion Open = new(categoryId: "level", conceptId: "OPEN", confidence: Confidence.Certain, source: "explicit");
     private static readonly Assertion Sensitive = new(categoryId: "level", conceptId: "SENSITIVE", confidence: Confidence.Certain, source: "explicit");
@@ -66,7 +67,13 @@ internal static class CachePlanCalls
             cancellationToken: ct)),
 
         // -- never cached --------------------------------------------------------
-        ["context.audit|ctx-document-audit.ok"] = async (c, ct, _, _) => Of(await c.Document!.AuditAsync(Releasable, null, DocumentResponseProfile.Summary, ct)),
+        ["context.audit|ctx-document-audit.ok"] = async (c, ct, _, _) => Of(await c.Document!.AuditAsync(Releasable, null, DocumentResponseProfile.Summary, cancellationToken: ct)),
+        ["context.decide|ctx-document-decision.accepted"] = async (c, ct, _, _) => Of(await c.Document!.DecideAsync(
+            RecordText,
+            new GuideFindingDetermination("sha256:11fc3f825270c7b48c6129be0191fe7a9be731a818a2a1840239cd026952f5e7", GuideFindingDecision.Accepted) { Reason = "The handbook item covers this passage." },
+            new GuideActor("reviewer-1", "A. Reviewer"),
+            documentDate: "2026-12-05",
+            cancellationToken: ct)),
         ["context.accessRequirements|ctx-access-describe-requirements.ok"] = async (c, ct, _, _) => Of(await c.Access!.DescribeRequirementsAsync("OPEN", ct)),
         ["context.describeCrosswalks|ctx-crosswalk-describe.ok"] = async (c, ct, _, _) => Of(await c.Crosswalk!.DescribeAsync(ct)),
         ["context.translate|ctx-crosswalk-translate.translated"] = async (c, ct, _, _) => Of(await c.Crosswalk!.TranslateAsync("ez-test-to-ez-gated", "OPEN", ct)),

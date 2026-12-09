@@ -272,17 +272,49 @@ public class ContextResultParserTests
           {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
            "responseProjection":{"profile":"standard","detailsComplete":false,"omittedFields":["/result/unmarkedSpans/0/text"],"counts":{"nominations":1,"evidenceSpans":1,"guideUnits":1,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0}},
            "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,
-             "unmarkedSpans":[{"start":0,"end":4,"offsetEncoding":"utf-8-bytes"}],"proceduralFlags":["missing-whole"],
+             "unmarkedSpans":[{"scopeId":"unmarked-1","start":0,"end":4,"offsetEncoding":"utf-8-bytes"}],"proceduralFlags":["missing-whole"],
              "overallVerdict":"procedural-gap","vocabulary":{"whole":{"singular":"banner","plural":"banners"},"part":{"singular":"portion","plural":"portions"}},"documentDigest":"sha256:doc","guideAssessment":null,"markingRequirements":{"whole":true,"part":false},"limitations":[]}}
           """);
 
         Assert.Equal("ctx", result.Resolution.ContextId);
         Assert.Equal(DocumentResponseProfile.Standard, result.ResponseProjection!.Profile);
         Assert.Null(result.Result.UnmarkedSpans[0].Text);
+        Assert.Equal("unmarked-1", result.Result.UnmarkedSpans[0].ScopeId);
         Assert.Equal("banner", result.Result.Vocabulary!["whole"].Singular);
         Assert.Equal("portions", result.Result.Vocabulary["part"].Plural);
         Assert.Contains("/result/unmarkedSpans/0/text", result.ResponseProjection.OmittedFields);
         Assert.Equal(new DocumentMarkingRequirements(whole: true, part: false), result.Result.MarkingRequirements);
+    }
+
+    [Fact]
+    public void ParseDocumentAudit_ReadsEachFindingsUnitAndWhetherItsMarkingCoversIt()
+    {
+        const string rule = """{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:rule"}""";
+        const string surface = """{"scopeId":"authority","label":"Record of authority","rendered":"Derived from: Guide, item 1","valid":true,"errors":[]}""";
+        const string compiled = $$"""{"assertions":[],"rendered":"MID","valid":true,"errors":[],"warnings":[],"surfaces":[{{surface}}],"basis":[{"citation":"Guide, item 1","rule":{{rule}}}],"directRules":[],"computedRules":[],"overriddenRules":[],"supportIds":[]}""";
+        var result = ContextResultParser.ParseContextDocumentAuditResult($$"""
+          {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
+           "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":1,"evidenceSpans":1,"guideUnits":1,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0} },
+           "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],
+             "overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:doc","markingRequirements":{"whole":true,"part":true},"limitations":[],
+             "guideAssessment":{"status":"determined-insufficient","guides":[],"nominationCount":1,"unresolvedCount":0,"acceptedCount":1,"rejectedCount":0,"evidenceSpanCount":1,
+               "unitCoverage":[],"determinedRequiredWhole":null,"projectedRequiredWhole":null,"determinedWholeCoverage":null,"projectedWholeCoverage":null,
+               "evaluation":{"documentDigest":"sha256:doc","determinations":[],"manualSelections":[],"supportCatalog":[],"limitations":[],
+                 "unresolvedFindingIds":[],"acceptedFindingIds":["f1"],"rejectedFindingIds":[],
+                 "nominations":[{"findingId":"f1","origin":"lexical","rule":{{rule}},"ruleName":"Rule","passage":{"start":0,"end":4,"offsetEncoding":"utf-8-bytes"},
+                   "evidence":[],"proposedAssertions":[],"proposedRendered":"MID","scopeId":"part-1","covered":false}],
+                 "units":[{"scopeId":"part-1","start":0,"end":4,"offsetEncoding":"utf-8-bytes","determined":{{compiled}},"projected":null}] } } } }
+          """);
+
+        var evaluation = result.Result.GuideAssessment!.Evaluation!;
+        var nomination = Assert.Single(evaluation.Nominations);
+        Assert.Equal("part-1", nomination.ScopeId);
+        Assert.False(nomination.Covered);
+        var unit = Assert.Single(evaluation.Units);
+        Assert.Equal(nomination.ScopeId, unit.ScopeId);
+        var determined = unit.Determined!;
+        Assert.Equal("authority", Assert.Single(determined.Surfaces).ScopeId);
+        Assert.Equal("r1", Assert.Single(determined.Basis).Rule.RuleId);
     }
 
     [Fact]

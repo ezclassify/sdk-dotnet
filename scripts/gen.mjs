@@ -105,7 +105,7 @@ const GENERATED = new Set([
 const HAND_WRITTEN = new Set([
   'Fix', 'Change', 'ConceptRef', 'ExplanationTrace', 'GuideBreakdownEntry',
   'AccessRuleActivation', 'AccessComparisonResult', 'RuleReference',
-  'SourceReference', 'Notice', 'RenderAssessment',
+  'SourceReference', 'Notice', 'RenderAssessment', 'GuideDuration',
 ]);
 
 /**

@@ -282,6 +282,8 @@ internal static class ContextResultParser
             Description = JsonRead.OptionalString(el, "description"),
             WhenText = JsonRead.OptionalString(el, "whenText"),
             Rationale = JsonRead.OptionalString(el, "rationale"),
+            Reference = JsonRead.OptionalString(el, "reference"),
+            Duration = OptionalGuideDuration(el),
         };
     }
 
@@ -329,6 +331,7 @@ internal static class ContextResultParser
         var unmarked = new List<UnmarkedSpan>();
         foreach (var u in RequiredArray(root, "unmarkedSpans"))
             unmarked.Add(new UnmarkedSpan(
+                scopeId: JsonRead.RequiredString(u, "scopeId"),
                 start: JsonRead.RequiredInt(u, "start"),
                 end: JsonRead.RequiredInt(u, "end"),
                 offsetEncoding: JsonRead.RequiredString(u, "offsetEncoding"))
@@ -363,6 +366,24 @@ internal static class ContextResultParser
         return new ContextDocumentAuditResult(
             resolution: ParseContextResolutionElement(JsonRead.RequiredProperty(root, "resolution")),
             result: ReadDocumentAuditReport(JsonRead.RequiredProperty(root, "result")),
+            responseProjection: ParseDocumentResponseProjectionElement(JsonRead.RequiredProperty(root, "responseProjection")));
+    }
+
+    /// <summary>Parse the resolved Context envelope for a recorded guide decision.</summary>
+    public static ContextDocumentDecisionResult ParseContextDocumentDecisionResult(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+        JsonRead.RequireObject(root, "document decision envelope");
+        ResponseCheck.Require("ContextDocumentDecisionResult", root);
+        var result = JsonRead.RequiredProperty(root, "result");
+        JsonRead.RequireObject(result, "document decision result");
+        return new ContextDocumentDecisionResult(
+            resolution: ParseContextResolutionElement(JsonRead.RequiredProperty(root, "resolution")),
+            result: new DocumentDecisionResult(
+                recorded: JsonRead.RequiredBool(result, "recorded"),
+                record: ParseGuideDecisionRecordElement(JsonRead.RequiredProperty(result, "record")),
+                report: ReadDocumentAuditReport(JsonRead.RequiredProperty(result, "report"))),
             responseProjection: ParseDocumentResponseProjectionElement(JsonRead.RequiredProperty(root, "responseProjection")));
     }
 
@@ -996,6 +1017,7 @@ internal static class ContextResultParser
 
     private static DocumentGuideAssessment ParseDocumentGuideAssessmentElement(JsonElement el) => new(
         status: new GuideCompilationStatus(JsonRead.RequiredString(el, "status")),
+        guides: JsonRead.RequiredList(el, "guides", ParseGuideSummaryElement),
         nominationCount: JsonRead.RequiredInt(el, "nominationCount"),
         unresolvedCount: JsonRead.RequiredInt(el, "unresolvedCount"),
         acceptedCount: JsonRead.RequiredInt(el, "acceptedCount"),
@@ -1029,21 +1051,68 @@ internal static class ContextResultParser
 
     private static GuideNomination ParseGuideNominationElement(JsonElement el) => new(
         findingId: JsonRead.RequiredString(el, "findingId"),
-        documentDigest: JsonRead.RequiredString(el, "documentDigest"),
+        origin: JsonRead.RequiredString(el, "origin"),
         rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")),
+        ruleName: JsonRead.RequiredString(el, "ruleName"),
+        passage: ParseDocumentPassageElement(JsonRead.RequiredProperty(el, "passage")),
         evidence: JsonRead.RequiredList(el, "evidence", ParseContentEvidenceSpanElement),
         proposedAssertions: JsonRead.RequiredList(el, "proposedAssertions", ParseAssertionReferenceElement),
-        origin: JsonRead.RequiredString(el, "origin"))
+        proposedRendered: JsonRead.RequiredString(el, "proposedRendered"),
+        scopeId: JsonRead.RequiredString(el, "scopeId"),
+        covered: JsonRead.RequiredBool(el, "covered"))
     {
+        Reference = JsonRead.OptionalString(el, "reference"),
+        Description = JsonRead.OptionalString(el, "description"),
         Rationale = JsonRead.OptionalString(el, "rationale"),
+        Duration = OptionalGuideDuration(el),
     };
+
+    private static DocumentPassage ParseDocumentPassageElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "document passage");
+        return new DocumentPassage(
+            start: JsonRead.RequiredInt(el, "start"),
+            end: JsonRead.RequiredInt(el, "end"),
+            offsetEncoding: JsonRead.RequiredString(el, "offsetEncoding"))
+        {
+            Text = JsonRead.OptionalString(el, "text"),
+        };
+    }
+
+    internal static GuideDuration? OptionalGuideDuration(JsonElement el)
+    {
+        if (!el.TryGetProperty("duration", out var duration) || duration.ValueKind == JsonValueKind.Null) return null;
+        JsonRead.RequireObject(duration, "guide duration");
+        return new GuideDuration
+        {
+            Years = duration.TryGetProperty("years", out _) ? JsonRead.RequiredInt(duration, "years") : null,
+            Until = JsonRead.OptionalString(duration, "until"),
+            Event = JsonRead.OptionalString(duration, "event"),
+        };
+    }
+
+    private static GuideSummary ParseGuideSummaryElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "guide summary");
+        return new GuideSummary(
+            kind: new ArtifactKind(JsonRead.RequiredString(el, "kind")),
+            id: JsonRead.RequiredString(el, "id"),
+            version: JsonRead.RequiredString(el, "version"),
+            name: JsonRead.RequiredString(el, "name"))
+        {
+            Digest = JsonRead.OptionalString(el, "digest"),
+            Issuer = JsonRead.OptionalString(el, "issuer"),
+            Issued = JsonRead.OptionalString(el, "issued"),
+            Contact = JsonRead.OptionalString(el, "contact"),
+            Vocabulary = OptionalVocabulary(el),
+        };
+    }
 
     private static GuideFindingDetermination ParseGuideFindingDeterminationElement(JsonElement el) => new(
         findingId: JsonRead.RequiredString(el, "findingId"),
-        documentDigest: JsonRead.RequiredString(el, "documentDigest"),
-        decision: new GuideFindingDecision(JsonRead.RequiredString(el, "decision")),
-        reason: JsonRead.RequiredString(el, "reason"))
+        decision: new GuideFindingDecision(JsonRead.RequiredString(el, "decision")))
     {
+        Reason = JsonRead.OptionalString(el, "reason"),
         ProposalOrigin = el.TryGetProperty("proposalOrigin", out var origin) && origin.ValueKind == JsonValueKind.String
             ? new DecisionProposalOrigin(origin.GetString() ?? "") : null,
     };
@@ -1073,7 +1142,6 @@ internal static class ContextResultParser
         start: JsonRead.RequiredInt(el, "start"),
         end: JsonRead.RequiredInt(el, "end"),
         offsetEncoding: JsonRead.RequiredString(el, "offsetEncoding"),
-        findingIds: JsonRead.StrictStringList(el, "findingIds"),
         determined: el.TryGetProperty("determined", out var d) && d.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(d) : null,
         projected: el.TryGetProperty("projected", out var p) && p.ValueKind == JsonValueKind.Object ? ParseGuideCompiledResultElement(p) : null);
 
@@ -1083,8 +1151,10 @@ internal static class ContextResultParser
         valid: JsonRead.RequiredBool(el, "valid"),
         errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError),
         warnings: JsonRead.RequiredList(el, "warnings", ResultParser.ReadWarning),
+        surfaces: JsonRead.RequiredList(el, "surfaces", ParseRenderedSurfaceElement),
+        basis: JsonRead.RequiredList(el, "basis", ParseGuideBasisElement),
         directRules: JsonRead.RequiredList(el, "directRules", ReadRuleReference),
-        computedRules: JsonRead.RequiredList(el, "computedRules", ReadRuleReference),
+        computedRules: JsonRead.RequiredList(el, "computedRules", ParseGuideComputedRuleElement),
         overriddenRules: JsonRead.RequiredList(el, "overriddenRules", ReadRuleReference),
         supportIds: JsonRead.StrictStringList(el, "supportIds"))
     {
@@ -1094,6 +1164,72 @@ internal static class ContextResultParser
                 process: ResultParser.ParseValidateResultElement(JsonRead.RequiredProperty(detail, "process")))
             : null,
     };
+
+    private static RenderedSurface ParseRenderedSurfaceElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "rendered surface");
+        return new RenderedSurface(
+            scopeId: JsonRead.RequiredString(el, "scopeId"),
+            label: JsonRead.RequiredString(el, "label"),
+            rendered: JsonRead.RequiredString(el, "rendered"),
+            valid: JsonRead.RequiredBool(el, "valid"),
+            errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError));
+    }
+
+    private static GuideBasis ParseGuideBasisElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "guide basis");
+        return new GuideBasis(
+            citation: JsonRead.RequiredString(el, "citation"),
+            rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")));
+    }
+
+    private static GuideComputedRule ParseGuideComputedRuleElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "guide computed rule");
+        return new GuideComputedRule(
+            rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")),
+            activatedBy: JsonRead.RequiredList(el, "activatedBy", ReadRuleReference));
+    }
+
+    private static GuideDecisionRecord ParseGuideDecisionRecordElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "guide decision record");
+        return new GuideDecisionRecord(
+            decisionDigest: JsonRead.RequiredString(el, "decisionDigest"),
+            decidedAt: JsonRead.RequiredString(el, "decidedAt"),
+            actor: ParseGuideActorElement(JsonRead.RequiredProperty(el, "actor")),
+            findingId: JsonRead.RequiredString(el, "findingId"),
+            decision: new GuideFindingDecision(JsonRead.RequiredString(el, "decision")),
+            guide: ParseGuideSummaryElement(JsonRead.RequiredProperty(el, "guide")),
+            rule: ReadRuleReference(JsonRead.RequiredProperty(el, "rule")),
+            ruleName: JsonRead.RequiredString(el, "ruleName"),
+            passageText: JsonRead.RequiredString(el, "passageText"),
+            passageTruncated: JsonRead.RequiredBool(el, "passageTruncated"),
+            evidence: JsonRead.RequiredList(el, "evidence", ParseContentEvidenceSpanElement),
+            documentDigest: JsonRead.RequiredString(el, "documentDigest"),
+            result: el.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
+                ? ParseGuideDecisionResultElement(result) : null)
+        {
+            Reason = JsonRead.OptionalString(el, "reason"),
+            ProposalOrigin = el.TryGetProperty("proposalOrigin", out var origin) && origin.ValueKind == JsonValueKind.String
+                ? new DecisionProposalOrigin(origin.GetString() ?? "") : null,
+            Reference = JsonRead.OptionalString(el, "reference"),
+            DocumentDate = JsonRead.OptionalString(el, "documentDate"),
+        };
+    }
+
+    private static GuideActor ParseGuideActorElement(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "guide actor");
+        return new GuideActor(id: JsonRead.RequiredString(el, "id"), name: JsonRead.RequiredString(el, "name"));
+    }
+
+    private static GuideDecisionResult ParseGuideDecisionResultElement(JsonElement el) => new(
+        rendered: JsonRead.RequiredString(el, "rendered"),
+        assertions: JsonRead.RequiredList(el, "assertions", ParseAssertionReferenceElement),
+        surfaces: JsonRead.RequiredList(el, "surfaces", ParseRenderedSurfaceElement),
+        basis: JsonRead.RequiredList(el, "basis", ParseGuideBasisElement));
 
     private static DocumentMarkingRequirements ReadDocumentMarkingRequirements(JsonElement el)
     {

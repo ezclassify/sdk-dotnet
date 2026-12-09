@@ -11,8 +11,8 @@ namespace EzClassify.Tests;
 /// Live-server smoke test: boots nothing itself, but when EZC_SMOKE_URL points at
 /// a running EzClassify REST runtime (the ghcr.io/ezclassify/rest-api image with its
 /// license and bundles mounted, or the ezclassify-rest-api binary) this drives one real round-trip through the
-/// published <see cref="EzClassifyClient"/> wire path (a GET /v1/health ping and
-/// a Context-bound process request) and asserts the SDK speaks the server's actual
+/// published <see cref="EzClassifyClient"/> wire path (a GET /v1/health ping, a
+/// Context-bound process request, and a guide decision on a nominated finding) and asserts the SDK speaks the server's actual
 /// prefix and version.
 ///
 /// The conformance and replayer-contract suites replay recorded fixtures and are
@@ -39,6 +39,12 @@ public class LiveServerSmokeTests
     private static string[] ProcessOutputs =>
         (Environment.GetEnvironmentVariable("EZC_SMOKE_OUTPUTS") ?? "default,short").Split(',');
 
+    // A Context whose guide nominates a finding in GuideText.
+    private static string GuideContextId =>
+        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_CONTEXT_ID") ?? "capco-demo";
+    private static string GuideText =>
+        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_TEXT") ?? "A test is scheduled for 12 March.";
+
     private readonly ITestOutputHelper _output;
 
     public LiveServerSmokeTests(ITestOutputHelper output) => _output = output;
@@ -46,9 +52,7 @@ public class LiveServerSmokeTests
     private static string? SmokeUrl =>
         Environment.GetEnvironmentVariable("EZC_SMOKE_URL")?.TrimEnd('/');
 
-    [Fact]
-    [Trait("Category", "Live")]
-    public async Task LiveServer_PingAndProcess_SpeakV1()
+    private static (string Url, RestClientCredentials Credentials) SmokeTarget()
     {
         var url = SmokeUrl;
         if (string.IsNullOrEmpty(url))
@@ -58,9 +62,18 @@ public class LiveServerSmokeTests
                 "running REST API.");
         }
 
-        var credentials = new RestClientCredentials(
-            Environment.GetEnvironmentVariable("EZC_SMOKE_ACCESS_TOKEN"),
-            Environment.GetEnvironmentVariable("EZC_SMOKE_CONTEXT_TOKEN"));
+        return (
+            url,
+            new RestClientCredentials(
+                Environment.GetEnvironmentVariable("EZC_SMOKE_ACCESS_TOKEN"),
+                Environment.GetEnvironmentVariable("EZC_SMOKE_CONTEXT_TOKEN")));
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task LiveServer_PingAndProcess_SpeakV1()
+    {
+        var (url, credentials) = SmokeTarget();
         using var client = new EzClassifyClient(url, credentials);
 
         // GET /v1/health via the client.
@@ -94,5 +107,43 @@ public class LiveServerSmokeTests
         Assert.Equal("INVALID_INPUT", refusal.Code);
         _output.WriteLine(
             $"process('{ProcessInput}') -> {result.Result.Rendered} (valid={result.Result.Valid})");
+    }
+
+    [Fact]
+    [Trait("Category", "Live")]
+    public async Task LiveServer_DecisionOnANominatedFinding()
+    {
+        var (url, credentials) = SmokeTarget();
+        using var ctx = await EzClassifyClient.ConnectAsync(url, GuideContextId, null, credentials);
+        var actor = new GuideActor("smoke-reviewer", "Smoke Reviewer");
+
+        var audit = await ctx.Document!.AuditAsync(GuideText);
+        var nominations = audit.Result.GuideAssessment!.Evaluation!.Nominations;
+        Assert.NotEmpty(nominations);
+        var findingId = nominations[0].FindingId;
+
+        var decided = await ctx.Document.DecideAsync(
+            GuideText,
+            new GuideFindingDetermination(findingId, GuideFindingDecision.Accepted),
+            actor);
+        var record = decided.Result.Record;
+        Assert.Equal(findingId, record.FindingId);
+        Assert.Equal(actor.Id, record.Actor.Id);
+        Assert.Equal(actor.Name, record.Actor.Name);
+        Assert.Equal(GuideFindingDecision.Accepted, record.Decision);
+        var determined = decided.Result.Report.GuideAssessment!.DeterminedRequiredWhole;
+        Assert.NotNull(determined);
+        Assert.False(string.IsNullOrEmpty(determined.Rendered));
+        Assert.NotNull(determined.Surfaces);
+        _output.WriteLine($"decision recorded={decided.Result.Recorded} -> {determined.Rendered}");
+
+        var refusal = await Assert.ThrowsAsync<EzClassifyClientException>(() =>
+            ctx.Document.DecideAsync(
+                GuideText,
+                new GuideFindingDetermination("sha256:" + new string('a', 64), GuideFindingDecision.Accepted),
+                actor));
+        Assert.Equal(400, refusal.StatusCode);
+        Assert.Equal("INVALID_INPUT", refusal.Code);
+        Assert.Equal("unknown-finding", refusal.Detail);
     }
 }

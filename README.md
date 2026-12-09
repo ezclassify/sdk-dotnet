@@ -131,7 +131,7 @@ An id is 1 to 128 printable ASCII characters (0x21 to 0x7E) with no spaces, and 
 
 Pass a concrete version to pin one, or omit the version to let the server choose: the token's default, or the newest published. With the version omitted, operation paths carry no version segment, so the token's default applies; `latest` asks for the newest published by name. The concrete immutable version the server resolved is on `ResolvedVersion`. The bound groups are `Scheme`, `Guide`, `Access`, `Crosswalk`, and `Document`; they are null on the root discovery client, hence the `!`.
 
-The bound client caches repeated scheme `Process`, `Validate`, `Explain`, `Suggest`, `SuggestForCategories`, `Aggregate`, `AggregateAssertions`, `Scan`, `Render`, `DescribeConcept`, `Diff`, `ApplyPreset` and `ViewAsync` results, plus `Guide.ViewAsync`, `Access.Rules` and `Crosswalk.DescribeAsync`. The scheme reads (`SummaryAsync`, `ConceptsAsync`, `CategoriesAsync`, `FormatsAsync`, `ScopesAsync` and `LabelPresetsAsync`) reach the server once each and are then held with the connection. They are always read at a concrete version: the one you connected with, or with `latest` or no version, the one the Context description names. Callers that race the first read of the description or of one scheme read share one request. Everything else reaches the server on every call: guide scan and evaluation, `CheckCoverage`, `Notices`, `DescribeRequirements`, crosswalk translation, and document audit and assessment.
+The bound client caches repeated scheme `Process`, `Validate`, `Explain`, `Suggest`, `SuggestForCategories`, `Aggregate`, `AggregateAssertions`, `Scan`, `Render`, `DescribeConcept`, `Diff`, `ApplyPreset` and `ViewAsync` results, plus `Guide.ViewAsync`, `Access.Rules` and `Crosswalk.DescribeAsync`. The scheme reads (`SummaryAsync`, `ConceptsAsync`, `CategoriesAsync`, `FormatsAsync`, `ScopesAsync` and `LabelPresetsAsync`) reach the server once each and are then held with the connection. They are always read at a concrete version: the one you connected with, or with `latest` or no version, the one the Context description names. Callers that race the first read of the description or of one scheme read share one request. Everything else reaches the server on every call: guide scan and evaluation, `CheckCoverage`, `Notices`, `DescribeRequirements`, crosswalk translation, and document audit, decision and assessment.
 
 Every field of a request is part of its cache key, so two `ProcessAsync` calls that name different `outputs` or `suggestFor` are two entries. The operation is part of the key too: `ExplainAsync` and `ProcessAsync` never share an entry, and neither do `Access.CheckAsync` and `Access.CheckByMarkingAsync`. Identical concurrent calls share one request. Canceling one caller's `CancellationToken` settles only that caller; the request itself is canceled when its last caller has gone, and a cancellation after the answer arrived evicts nothing. A failed call is not cached, and neither is a 200 that is missing a member the contract requires: the next call retries. Results are read-only, so changing the collections in one caller's result cannot change what another caller, or a later cached read, receives.
 
@@ -139,7 +139,7 @@ Each client holds up to 500 results. A concrete Context version keeps results un
 
 `await ctx.DescribeContextAsync()` returns what the Context is made of: the composed scheme, every scheme it holds with its selector and roles, the guides, the access policy, and the crosswalks, each with the version the Context declares and the concrete version that answered. Record these when you need to say which artifacts a decision was made against. Connecting reads the description and nothing else, and the client holds it, so this call costs no request and `ClearCache()` does not drop it. It is read again only after the composition moves.
 
-Access and document decisions reach the server every time, so each decision has its audit record. Document audit and assessment, access requirements, and crosswalk translation are never cached, and neither are the access checks.
+Access and document decisions reach the server every time, so each decision has its audit record. Document audit, document decisions and assessment, access requirements, and crosswalk translation are never cached, and neither are the access checks.
 
 Cache options are fixed when the client connects. Scope each client to one caller identity, including when an HTTP handler supplies credentials from request context.
 
@@ -156,7 +156,7 @@ Cache options are fixed when the client connects. Scope each client to one calle
 | guide scan / evaluate / view | `Guide.*` |
 | crosswalk translation, and the crosswalks the Context holds | `Crosswalk.TranslateAsync`, `Crosswalk.DescribeAsync` |
 | Context composition and component versions | `DescribeContextAsync` |
-| document audit and access assessment | `Document.*` |
+| document audit, guide decisions and access assessment | `Document.*` |
 
 Results that describe a marking carry everything cheap to compute alongside it. `ValidateResult`, `ProcessResult` and `AggregateResult` each expose a `Notices` list, always present and empty when the marking carries none, so reading the notices for a marking does not take a second round trip. `Scheme.NoticesAsync` remains for the case where you hold assertions without a result.
 
@@ -184,7 +184,7 @@ catch (EzClassifyClientException error) when (error.StatusCode == 429)
 }
 ```
 
-When you pass a base URL, the client creates and owns its `HttpClient`. On `net8.0` that client recycles pooled connections every two minutes so a long-lived process picks up a DNS change when the rest-api address moves. Pass your own `HttpClient`, or one from `IHttpClientFactory`, and that setting is yours.
+When you pass a base URL, the client creates and owns its `HttpClient`. On `net8.0` that client recycles pooled connections every two minutes so a long-lived process picks up a DNS change when the rest-api address moves. The client it creates never follows a redirect: a 307 or 308 answer throws `EzClassifyClientException` with that `StatusCode`, so a guide decision is not sent twice. Pass your own `HttpClient`, or one from `IHttpClientFactory`, and that setting and its redirect policy are yours; turn off automatic redirects on its handler.
 
 Every call finishes within the request timeout, which is the `HttpClient.Timeout` of the transport: 100 seconds on the client it creates for a base URL, and whatever your own `HttpClient` is set to when you hand it over. The client reads it once, at construction. If your `HttpClient` has no timeout (`Timeout.InfiniteTimeSpan`), as in a common `IHttpClientFactory` setup where Polly or another resilience handler owns the per-try timeouts, the whole request still gets the same 100 seconds. The deadline covers the whole request: sending it, waiting for the response, and reading the full body, so a server that sends its headers and then stalls fails on time, and so does a handler that ignores cancellation. A call that runs past it throws `EzClassifyClientException` with a `TimeoutException` as its `InnerException`. Your own `CancellationToken` still wins when it fires first, and that surfaces as `OperationCanceledException`. A handler that gives up sooner wins the same way. When a resilience pipeline stops trying before the deadline, the call ends then, with the handler's own exception (Polly's `TimeoutRejectedException`, for example) or, if the handler lets its cancellation through, an `EzClassifyClientException` that says the transport canceled the request.
 
@@ -200,6 +200,37 @@ var result = await ctx.Schemes!.Get(other).ProcessAsync(markingText);
 ```
 
 Every call on the view sends the key as `?scheme=`, including the label presets and `ApplyPresetAsync`, so a marking is read and written in that scheme. Its cached results are kept apart from every other scheme's, and the same key returns the same view. A key the Context does not hold is not replaced with the primary: each call fails with the server's 404, code `scheme_not_found`.
+
+## Guide findings and decisions
+
+`Document.AuditAsync` takes the document's date and the person applying guidance. `documentDate` is `YYYY-MM-DD`, and it is what a guide's duration in years counts from; without it such a duration is not resolved and the audit says so in its limitations. `actor` is the person as your application identified them from its own sign-in, never something typed into the document. The runtime judges both: a date that is not a real calendar date, an actor whose `id` or `name` is blank or holds a control character or line break, and a `reason` holding a control character other than a line break or tab are refused with code `INVALID_INPUT` and the detail `invalid-document-date`, `invalid-actor` or `invalid-reason`.
+
+When the guides in a Context match a paragraph, each match is a `GuideNomination` in `GuideAssessment.Evaluation.Nominations`, with the rule's name, reference, text and duration, the `Passage` it was found in, and `ProposedRendered`. `GuideAssessment.Guides` lists each guide the audit searched. Show the author the guide's name, the rule's reference and the passage, and let them answer.
+
+The guide audits; it writes nothing. Each nomination carries the `ScopeId` of the unit the finding is about (the part or unmarked span holding all of its evidence, else `document`) and `Covered`, whether that unit's authored marking already meets what the rule calls for. A covered finding is not a question: list it as covered, and accepting it cites the rule. `GuideAssessment.DeterminedRequiredWhole` and each unit's `Determined` report what the accepted guidance calls for, and `UnitCoverage` and `DeterminedWholeCoverage` compare the authored markings against it. The author changes a marking in your application, and the next audit reports it as covered.
+
+`Document.DecideAsync` records one person's answer and returns the audit of the document that answer leads to:
+
+```csharp
+var actor = new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst");
+var determination = new GuideFindingDetermination(nomination.FindingId, GuideFindingDecision.Accepted)
+{
+    Reason = "The paragraph states what the rule describes.",
+};
+
+var recorded = await ctx.Document!.DecideAsync(documentText, determination, actor, documentDate: "2026-12-05");
+
+Console.WriteLine(recorded.Result.Recorded); // true only when the runtime's audit log kept the record
+Console.WriteLine(recorded.Result.Record.Result?.Rendered);
+foreach (var surface in recorded.Result.Record.Result?.Surfaces ?? Array.Empty<RenderedSurface>())
+    Console.WriteLine($"{surface.Label}: {surface.Rendered}");
+```
+
+`Reason` is optional.
+
+A decision is sent once. Once the request has left, any exception from `DecideAsync` other than the runtime's own refusal (a dropped connection, a timeout or an answer the client cannot read) leaves it unknown whether the runtime wrote the record; only a refusal from the runtime, an `EzClassifyClientException` with a 4xx `StatusCode`, means nothing was written. `DecideAsync` never sends the request again after a failure, so call it again only when you want a second record. If you pass your own `HttpClient`, its handler must not resend the decision: exclude the `document/decision` route from any retry or resilience policy, and keep the handler from following a 307 or 308 redirect for it. The platform's own handler is outside this client's control: `SocketsHttpHandler` on .NET 10 did not resend a decision on a kept-alive connection the server closed after reading it, and what the .NET Framework handler (`HttpWebRequest`, used by the `netstandard2.0` build there) does for a stale kept-alive connection is the platform's behavior and is not covered here.
+
+A decision on a finding the document does not hold is refused with the detail `unknown-finding`, while an audit ignores a determination it cannot match. `Recorded` is false when the runtime keeps no audit log, and the record is then what it would have kept.
 
 ## Reading a marking and writing one
 

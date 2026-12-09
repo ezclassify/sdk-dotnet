@@ -47,7 +47,7 @@ public class RequestSchemaConformanceTests
     private static readonly GuideDeterminationInput Determinations = new(
         findings: new[]
         {
-            new GuideFindingDetermination(findingId: "finding-1", documentDigest: "sha256:abc", decision: GuideFindingDecision.Accepted, reason: "Confirmed by analyst"),
+            new GuideFindingDetermination(findingId: "finding-1", decision: GuideFindingDecision.Accepted) { Reason = "Confirmed by analyst", ProposalOrigin = DecisionProposalOrigin.AnalystAuthored },
         },
         manualSelections: Array.Empty<ManualGuideSelectionInput>());
 
@@ -111,7 +111,13 @@ public class RequestSchemaConformanceTests
             ["crosswalk.translate-marking"] = ("crosswalk/translate", c => c.Crosswalk!.TranslateAsync("cw-1", "H")),
             ["crosswalk.translate-assertions"] = ("crosswalk/translate", c => c.Crosswalk!.TranslateAsync("cw-1", new[] { Level })),
             ["document.audit"] = ("document/audit", c => c.Document!.AuditAsync(
-                "document text", Determinations, DocumentResponseProfile.Full)),
+                "document text", Determinations, DocumentResponseProfile.Full,
+                documentDate: "2026-12-05", actor: new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst"))),
+            ["document.decide"] = ("document/decision", c => c.Document!.DecideAsync(
+                "document text",
+                new GuideFindingDetermination("finding-1", GuideFindingDecision.Rejected) { Reason = "Not about this paragraph.", ProposalOrigin = DecisionProposalOrigin.AnalystAuthored },
+                new GuideActor("jrivera@agency.example", "J. Rivera, Program Analyst"),
+                Determinations, DocumentResponseProfile.Full, "2026-12-05")),
         };
 
     public static IEnumerable<object[]> CaseNames() => Cases.Keys.Select(name => new object[] { name });
@@ -535,6 +541,24 @@ internal sealed class OpenApiRequestSchemas
                 case "const":
                     if (!JsonNode.DeepEquals(argument, value))
                         errors.Add($"{at}: {Show(value)} is not {argument!.ToJsonString()}");
+                    break;
+                case "pattern":
+                    if (value is JsonValue text && text.TryGetValue<string>(out var matched)
+                        && !System.Text.RegularExpressions.Regex.IsMatch(matched, argument!.GetValue<string>()))
+                        errors.Add($"{at}: {Show(value)} does not match {argument.ToJsonString()}");
+                    break;
+                case "minProperties":
+                    if (value is JsonObject few && few.Count < argument!.GetValue<long>())
+                        errors.Add($"{at}: has fewer than {argument.ToJsonString()} properties");
+                    break;
+                case "maxProperties":
+                    if (value is JsonObject many && many.Count > argument!.GetValue<long>())
+                        errors.Add($"{at}: has more than {argument.ToJsonString()} properties");
+                    break;
+                case "minLength":
+                    if (value is JsonValue shortText && shortText.TryGetValue<string>(out var counted)
+                        && counted.Length < argument!.GetValue<long>())
+                        errors.Add($"{at}: {Show(value)} is shorter than {argument.ToJsonString()}");
                     break;
                 case "required":
                     if (value is JsonObject required)

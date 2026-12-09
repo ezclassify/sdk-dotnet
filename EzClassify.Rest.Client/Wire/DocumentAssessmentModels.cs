@@ -785,34 +785,88 @@ public sealed record ContentEvidenceSpan
     public string? Matched { get; set; }
 }
 
+/// <summary>How long a rule's outcome lasts, as the guide states it. Exactly one member is present.</summary>
+public sealed record GuideDuration
+{
+    /// <summary>Whole years, counted from the date of the document the rule is applied to, never from the guide's date.</summary>
+    public int? Years { get; set; }
+
+    /// <summary>A fixed date, a real calendar date as <c>YYYY-MM-DD</c>.</summary>
+    public string? Until { get; set; }
+
+    /// <summary>An event, in the guide's words.</summary>
+    public string? Event { get; set; }
+}
+
+/// <summary>The passage a finding was found in: one or more whole paragraphs holding the evidence.</summary>
+public sealed record DocumentPassage
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
+    /// <param name="end">Zero-based exclusive UTF-8 byte offset.</param>
+    /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
+    public DocumentPassage(int start, int end, string offsetEncoding)
+    {
+        Start = start;
+        End = end;
+        OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
+    }
+
+    /// <summary>Zero-based inclusive UTF-8 byte offset.</summary>
+    public int Start { get; }
+
+    /// <summary>Zero-based exclusive UTF-8 byte offset.</summary>
+    public int End { get; }
+
+    /// <summary>Frozen byte-offset encoding.</summary>
+    public string OffsetEncoding { get; }
+
+    /// <summary>The passage's text, present in the standard and full response profiles.</summary>
+    public string? Text { get; set; }
+}
+
 /// <summary>Lexical nomination requiring analyst review.</summary>
 public sealed record GuideNomination
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="findingId">Deterministic identity of this evidence occurrence.</param>
-    /// <param name="documentDigest">Digest of the exact scanned document bytes.</param>
+    /// <param name="findingId">Deterministic identity of this evidence occurrence: the content address of the rule and the passage it was found in. It stays the same while that passage reads the same, wherever it moves, and changes when its words change. Markings in the passage do not count.</param>
+    /// <param name="origin">Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version. A nomination is by definition a rule's evidence matched in the document text, and the counts, determinations and advisory results that refer to nominations all mean lexical ones. A proposal from any other source (an analyst, an agent, a host) reaches the analyst as a manual selection with its own <c>proposalOrigin</c>. A new nomination source would change what this list means, so it would arrive as a new field, not as a new value here.</param>
     /// <param name="rule">Qualified rule nominated by the evidence.</param>
+    /// <param name="ruleName">The rule's name.</param>
+    /// <param name="passage">The paragraph the evidence was found in: what the author is asked about.</param>
     /// <param name="evidence">Evidence occurrences supporting the nomination.</param>
     /// <param name="proposedAssertions">Assertions the rule would propose if accepted.</param>
-    /// <param name="origin">Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version. A nomination is by definition a rule's evidence matched in the document text, and the counts, determinations and advisory results that refer to nominations all mean lexical ones. A proposal from any other source (an analyst, an agent, a host) reaches the analyst as a manual selection with its own <c>proposalOrigin</c>. A new nomination source would change what this list means, so it would arrive as a new field, not as a new value here.</param>
-    public GuideNomination(string findingId, string documentDigest, RuleReference rule, IReadOnlyList<ContentEvidenceSpan> evidence, IReadOnlyList<AssertionReference> proposedAssertions, string origin)
+    /// <param name="proposedRendered">What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</param>
+    /// <param name="scopeId">The scope id of the unit the finding is about: the part or unmarked span that holds all of its evidence, else <c>document</c>. A nomination whose evidence spans more than one unit belongs to <c>document</c>.</param>
+    /// <param name="covered">Whether the authored marking of the finding's unit already meets what its rule calls for there. A covered finding is not a question; accepting it cites the rule.</param>
+    public GuideNomination(string findingId, string origin, RuleReference rule, string ruleName, DocumentPassage passage, IReadOnlyList<ContentEvidenceSpan> evidence, IReadOnlyList<AssertionReference> proposedAssertions, string proposedRendered, string scopeId, bool covered)
     {
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
-        DocumentDigest = documentDigest ?? throw new ArgumentNullException(nameof(documentDigest));
+        Origin = origin ?? throw new ArgumentNullException(nameof(origin));
         Rule = rule ?? throw new ArgumentNullException(nameof(rule));
+        RuleName = ruleName ?? throw new ArgumentNullException(nameof(ruleName));
+        Passage = passage ?? throw new ArgumentNullException(nameof(passage));
         Evidence = evidence ?? throw new ArgumentNullException(nameof(evidence));
         ProposedAssertions = proposedAssertions ?? throw new ArgumentNullException(nameof(proposedAssertions));
-        Origin = origin ?? throw new ArgumentNullException(nameof(origin));
+        ProposedRendered = proposedRendered ?? throw new ArgumentNullException(nameof(proposedRendered));
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
+        Covered = covered;
     }
 
-    /// <summary>Deterministic identity of this evidence occurrence.</summary>
+    /// <summary>Deterministic identity of this evidence occurrence: the content address of the rule and the passage it was found in.</summary>
     public string FindingId { get; }
 
-    /// <summary>Digest of the exact scanned document bytes.</summary>
-    public string DocumentDigest { get; }
+    /// <summary>Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version.</summary>
+    public string Origin { get; }
 
     /// <summary>Qualified rule nominated by the evidence.</summary>
     public RuleReference Rule { get; }
+
+    /// <summary>The rule's name.</summary>
+    public string RuleName { get; }
+
+    /// <summary>The paragraph the evidence was found in: what the author is asked about.</summary>
+    public DocumentPassage Passage { get; }
 
     /// <summary>Evidence occurrences supporting the nomination.</summary>
     public IReadOnlyList<ContentEvidenceSpan> Evidence { get; }
@@ -820,40 +874,71 @@ public sealed record GuideNomination
     /// <summary>Assertions the rule would propose if accepted.</summary>
     public IReadOnlyList<AssertionReference> ProposedAssertions { get; }
 
-    /// <summary>Nomination source; lexical evidence is never authoritative itself. Always <c>lexical</c>, and fixed for this major version. A nomination is by definition a rule's evidence matched in the document text, and the counts, determinations and advisory results that refer to nominations all mean lexical ones. A proposal from any other source (an analyst, an agent, a host) reaches the analyst as a manual selection with its own <c>proposalOrigin</c>. A new nomination source would change what this list means, so it would arrive as a new field, not as a new value here.</summary>
-    public string Origin { get; }
+    /// <summary>What the rule's outcome reads as in the scheme, for display. A rule that states a marking shows it as stated. Facts the rule names are written as a marking's own text is, as <c>GuideCompiledResult.Rendered</c> describes.</summary>
+    public string ProposedRendered { get; }
 
-    /// <summary>Rule-authored explanation for the nomination.</summary>
+    /// <summary>The scope id of the unit the finding is about: the part or unmarked span that holds all of its evidence, else <c>document</c>. A nomination whose evidence spans more than one unit belongs to <c>document</c>.</summary>
+    public string ScopeId { get; }
+
+    /// <summary>Whether the authored marking of the finding's unit already meets what its rule calls for there. A covered finding is not a question; accepting it cites the rule.</summary>
+    public bool Covered { get; }
+
+    /// <summary>The rule's reference in its guide, such as an item number.</summary>
+    public string? Reference { get; set; }
+
+    /// <summary>The rule's text, as written.</summary>
+    public string? Description { get; set; }
+
+    /// <summary>The rule's remarks, as written.</summary>
     public string? Rationale { get; set; }
+
+    /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
+    public GuideDuration? Duration { get; set; }
+}
+
+/// <summary>
+/// The person the host identified as applying guidance. The host takes it from
+/// its sign-in; it is never typed into the document. The runtime does not
+/// verify it.
+/// </summary>
+public sealed record GuideActor
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="id">The identifier the host knows the person by.</param>
+    /// <param name="name">The person's name, and position where the host has it, as a marking writes it.</param>
+    public GuideActor(string id, string name)
+    {
+        Id = id ?? throw new ArgumentNullException(nameof(id));
+        Name = name ?? throw new ArgumentNullException(nameof(name));
+    }
+
+    /// <summary>The identifier the host knows the person by.</summary>
+    public string Id { get; }
+
+    /// <summary>The person's name, and position where the host has it, as a marking writes it.</summary>
+    public string Name { get; }
 }
 
 /// <summary>Explicit analyst decision about one nomination.</summary>
 public sealed record GuideFindingDetermination
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="findingId">Stable identifier of the exact nominated occurrence.</param>
-    /// <param name="documentDigest">Digest of the exact document revision reviewed.</param>
+    /// <param name="findingId">The nominated occurrence decided on. A determination naming a finding the document does not hold is ignored by an audit and refused by a decision.</param>
     /// <param name="decision">Analyst decision for the nominated occurrence.</param>
-    /// <param name="reason">Analyst-supplied reason for the decision.</param>
-    public GuideFindingDetermination(string findingId, string documentDigest, GuideFindingDecision decision, string reason)
+    public GuideFindingDetermination(string findingId, GuideFindingDecision decision)
     {
         FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
-        DocumentDigest = documentDigest ?? throw new ArgumentNullException(nameof(documentDigest));
         Decision = decision;
-        Reason = reason ?? throw new ArgumentNullException(nameof(reason));
     }
 
-    /// <summary>Stable identifier of the exact nominated occurrence.</summary>
+    /// <summary>The nominated occurrence decided on.</summary>
     public string FindingId { get; }
-
-    /// <summary>Digest of the exact document revision reviewed.</summary>
-    public string DocumentDigest { get; }
 
     /// <summary>Analyst decision for the nominated occurrence.</summary>
     public GuideFindingDecision Decision { get; }
 
-    /// <summary>Analyst-supplied reason for the decision.</summary>
-    public string Reason { get; }
+    /// <summary>Optional note from the analyst on the decision.</summary>
+    public string? Reason { get; set; }
 
     /// <summary>Optional provenance for how the decision proposal was drafted.</summary>
     public DecisionProposalOrigin? ProposalOrigin { get; set; }
@@ -1000,26 +1085,146 @@ public sealed record AssertionSupport
     public IReadOnlyList<GuideFactReference> FactReferences { get; }
 }
 
+/// <summary>One surface of a marking other than the one its own text is written on, with the facts it holds.</summary>
+public sealed record RenderedSurface
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="scopeId">The scope id of the surface.</param>
+    /// <param name="label">The surface's display label.</param>
+    /// <param name="rendered">The surface rendered in its default view.</param>
+    /// <param name="valid">Whether the surface stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
+    /// <param name="errors">What the scheme's rules find wrong with the surface.</param>
+    public RenderedSurface(string scopeId, string label, string rendered, bool valid, IReadOnlyList<ValidationError> errors)
+    {
+        ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
+        Label = label ?? throw new ArgumentNullException(nameof(label));
+        Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
+        Valid = valid;
+        Errors = errors ?? throw new ArgumentNullException(nameof(errors));
+    }
+
+    /// <summary>The scope id of the surface.</summary>
+    public string ScopeId { get; }
+
+    /// <summary>The surface's display label.</summary>
+    public string Label { get; }
+
+    /// <summary>The surface rendered in its default view.</summary>
+    public string Rendered { get; }
+
+    /// <summary>Whether the surface stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
+    public bool Valid { get; }
+
+    /// <summary>What the scheme's rules find wrong with the surface.</summary>
+    public IReadOnlyList<ValidationError> Errors { get; }
+}
+
+/// <summary>One basis a marking rests on, and the rule that supplied it.</summary>
+public sealed record GuideBasis
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="citation">The basis as a marking cites it: the guide's citation, then its word for a rule and the rule's reference when the rule has one.</param>
+    /// <param name="rule">The rule the basis came from.</param>
+    public GuideBasis(string citation, RuleReference rule)
+    {
+        Citation = citation ?? throw new ArgumentNullException(nameof(citation));
+        Rule = rule ?? throw new ArgumentNullException(nameof(rule));
+    }
+
+    /// <summary>The basis as a marking cites it: the guide's citation, then its word for a rule and the rule's reference when the rule has one.</summary>
+    public string Citation { get; }
+
+    /// <summary>The rule the basis came from.</summary>
+    public RuleReference Rule { get; }
+}
+
+/// <summary>A computed rule a compilation activated, and the rules that activated it.</summary>
+public sealed record GuideComputedRule
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="rule">The computed rule.</param>
+    /// <param name="activatedBy">The decided rules whose conditions activated it.</param>
+    public GuideComputedRule(RuleReference rule, IReadOnlyList<RuleReference> activatedBy)
+    {
+        Rule = rule ?? throw new ArgumentNullException(nameof(rule));
+        ActivatedBy = activatedBy ?? throw new ArgumentNullException(nameof(activatedBy));
+    }
+
+    /// <summary>The computed rule.</summary>
+    public RuleReference Rule { get; }
+
+    /// <summary>The decided rules whose conditions activated it.</summary>
+    public IReadOnlyList<RuleReference> ActivatedBy { get; }
+}
+
+/// <summary>A guide the audit searched, as a person cites it.</summary>
+public sealed record GuideSummary
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="kind">Artifact family.</param>
+    /// <param name="id">Artifact identifier.</param>
+    /// <param name="version">Resolved immutable artifact version.</param>
+    /// <param name="name">The guide's name.</param>
+    public GuideSummary(ArtifactKind kind, string id, string version, string name)
+    {
+        Kind = kind;
+        Id = id ?? throw new ArgumentNullException(nameof(id));
+        Version = version ?? throw new ArgumentNullException(nameof(version));
+        Name = name ?? throw new ArgumentNullException(nameof(name));
+    }
+
+    /// <summary>Artifact family.</summary>
+    public ArtifactKind Kind { get; }
+
+    /// <summary>Artifact identifier.</summary>
+    public string Id { get; }
+
+    /// <summary>Resolved immutable artifact version.</summary>
+    public string Version { get; }
+
+    /// <summary>The guide's name.</summary>
+    public string Name { get; }
+
+    /// <summary>Content digest when the resolver can supply one.</summary>
+    public string? Digest { get; set; }
+
+    /// <summary>Who issued the guide and owns the decisions in it.</summary>
+    public string? Issuer { get; set; }
+
+    /// <summary>The date the guide was issued or last reviewed, a real calendar date as <c>YYYY-MM-DD</c>.</summary>
+    public string? Issued { get; set; }
+
+    /// <summary>Whom to ask about the guide. Shown only: nothing is ever sent to it.</summary>
+    public string? Contact { get; set; }
+
+    /// <summary>The guide's display words, such as what it calls a rule.</summary>
+    public IReadOnlyDictionary<string, Term>? Vocabulary { get; set; }
+}
+
 /// <summary>Deterministic guide compilation for one authority basis and unit.</summary>
 public sealed record GuideCompiledResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are.</param>
-    /// <param name="rendered">Scheme-rendered marking for the compiled assertions.</param>
+    /// <param name="rendered">The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view a whole takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. Facts another declared surface writes are in <c>surfaces</c>; a fact a rule states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</param>
     /// <param name="valid">Whether the compiled marking stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">Validation errors from scheme processing.</param>
     /// <param name="warnings">Non-fatal scheme-processing warnings.</param>
+    /// <param name="surfaces">Each other scope with a surface in <c>render.surfaces</c> whose output writes a fact of the marking, such as a record of authority, written in its default view and judged as that surface, in scheme order. A category default the scheme fills there counts, as the scheme's own rendering writes it. Always empty for a scheme that declares one format for every marking.</param>
+    /// <param name="basis">Each basis the marking rests on. More than one is the list a scheme's "several" wording points to.</param>
     /// <param name="directRules">Direct rules contributing to the result.</param>
-    /// <param name="computedRules">Computed rules contributing to the result.</param>
+    /// <param name="computedRules">The computed rules the decided rules activated, and which ones activated each.</param>
     /// <param name="overriddenRules">Rules replaced by active overrides.</param>
     /// <param name="supportIds">References into the evaluation support catalog.</param>
-    public GuideCompiledResult(IReadOnlyList<Assertion> assertions, string rendered, bool valid, IReadOnlyList<ValidationError> errors, IReadOnlyList<Warning> warnings, IReadOnlyList<RuleReference> directRules, IReadOnlyList<RuleReference> computedRules, IReadOnlyList<RuleReference> overriddenRules, IReadOnlyList<string> supportIds)
+    public GuideCompiledResult(IReadOnlyList<Assertion> assertions, string rendered, bool valid, IReadOnlyList<ValidationError> errors, IReadOnlyList<Warning> warnings, IReadOnlyList<RenderedSurface> surfaces, IReadOnlyList<GuideBasis> basis, IReadOnlyList<RuleReference> directRules, IReadOnlyList<GuideComputedRule> computedRules, IReadOnlyList<RuleReference> overriddenRules, IReadOnlyList<string> supportIds)
     {
         Assertions = assertions ?? throw new ArgumentNullException(nameof(assertions));
         Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
         Valid = valid;
         Errors = errors ?? throw new ArgumentNullException(nameof(errors));
         Warnings = warnings ?? throw new ArgumentNullException(nameof(warnings));
+        Surfaces = surfaces ?? throw new ArgumentNullException(nameof(surfaces));
+        Basis = basis ?? throw new ArgumentNullException(nameof(basis));
         DirectRules = directRules ?? throw new ArgumentNullException(nameof(directRules));
         ComputedRules = computedRules ?? throw new ArgumentNullException(nameof(computedRules));
         OverriddenRules = overriddenRules ?? throw new ArgumentNullException(nameof(overriddenRules));
@@ -1029,7 +1234,7 @@ public sealed record GuideCompiledResult
     /// <summary>Effective compiled assertions, listed in print order as a validate result's are.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
-    /// <summary>Scheme-rendered marking for the compiled assertions.</summary>
+    /// <summary>The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view a whole takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. Facts another declared surface writes are in <c>surfaces</c>; a fact a rule states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</summary>
     public string Rendered { get; }
 
     /// <summary>Whether the compiled marking stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
@@ -1041,11 +1246,17 @@ public sealed record GuideCompiledResult
     /// <summary>Non-fatal scheme-processing warnings.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
 
+    /// <summary>Each other scope with a surface in <c>render.surfaces</c> whose output writes a fact of the marking, such as a record of authority, written in its default view and judged as that surface, in scheme order. A category default the scheme fills there counts, as the scheme's own rendering writes it. Always empty for a scheme that declares one format for every marking.</summary>
+    public IReadOnlyList<RenderedSurface> Surfaces { get; }
+
+    /// <summary>Each basis the marking rests on. More than one is the list a scheme's "several" wording points to.</summary>
+    public IReadOnlyList<GuideBasis> Basis { get; }
+
     /// <summary>Direct rules contributing to the result.</summary>
     public IReadOnlyList<RuleReference> DirectRules { get; }
 
-    /// <summary>Computed rules contributing to the result.</summary>
-    public IReadOnlyList<RuleReference> ComputedRules { get; }
+    /// <summary>The computed rules the decided rules activated, and which ones activated each.</summary>
+    public IReadOnlyList<GuideComputedRule> ComputedRules { get; }
 
     /// <summary>Rules replaced by active overrides.</summary>
     public IReadOnlyList<RuleReference> OverriddenRules { get; }
@@ -1084,16 +1295,14 @@ public sealed record GuideUnitEvaluation
     /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
     /// <param name="end">Zero-based exclusive UTF-8 byte offset.</param>
     /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
-    /// <param name="findingIds">Nomination IDs whose evidence belongs to this unit.</param>
     /// <param name="determined">Compilation over accepted findings and manual selections.</param>
     /// <param name="projected">Advisory compilation additionally assuming unresolved nominations.</param>
-    public GuideUnitEvaluation(string scopeId, int start, int end, string offsetEncoding, IReadOnlyList<string> findingIds, GuideCompiledResult? determined, GuideCompiledResult? projected)
+    public GuideUnitEvaluation(string scopeId, int start, int end, string offsetEncoding, GuideCompiledResult? determined, GuideCompiledResult? projected)
     {
         ScopeId = scopeId ?? throw new ArgumentNullException(nameof(scopeId));
         Start = start;
         End = end;
         OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
-        FindingIds = findingIds ?? throw new ArgumentNullException(nameof(findingIds));
         Determined = determined;
         Projected = projected;
     }
@@ -1110,9 +1319,6 @@ public sealed record GuideUnitEvaluation
     /// <summary>Frozen byte-offset encoding.</summary>
     public string OffsetEncoding { get; }
 
-    /// <summary>Nomination IDs whose evidence belongs to this unit.</summary>
-    public IReadOnlyList<string> FindingIds { get; }
-
     /// <summary>Compilation over accepted findings and manual selections.</summary>
     public GuideCompiledResult? Determined { get; }
 
@@ -1128,7 +1334,7 @@ public sealed record GuideContentEvaluation
     /// <param name="nominations">Canonically ordered lexical nominations.</param>
     /// <param name="determinations">Validated analyst decisions.</param>
     /// <param name="manualSelections">Validated qualified manual selections.</param>
-    /// <param name="unresolvedFindingIds">Nomination IDs awaiting analyst decision.</param>
+    /// <param name="unresolvedFindingIds">Nomination IDs the author still has to answer: those with no decision whose unit's marking does not already cover them.</param>
     /// <param name="acceptedFindingIds">Accepted nomination IDs.</param>
     /// <param name="rejectedFindingIds">Rejected nomination IDs.</param>
     /// <param name="supportCatalog">De-duplicated assertion support graph.</param>
@@ -1160,7 +1366,7 @@ public sealed record GuideContentEvaluation
     /// <summary>Validated qualified manual selections.</summary>
     public IReadOnlyList<ManualGuideSelection> ManualSelections { get; }
 
-    /// <summary>Nomination IDs awaiting analyst decision.</summary>
+    /// <summary>Nomination IDs the author still has to answer: those with no decision whose unit's marking does not already cover them.</summary>
     public IReadOnlyList<string> UnresolvedFindingIds { get; }
 
     /// <summary>Accepted nomination IDs.</summary>
@@ -1179,7 +1385,7 @@ public sealed record GuideContentEvaluation
     public IReadOnlyList<AssessmentLimitation> Limitations { get; }
 }
 
-/// <summary>Coverage of one guide unit against determined and projected requirements.</summary>
+/// <summary>Coverage of one guide unit against determined and projected requirements. Each report compares the authored marking with the facts the compiled marking's own output writes, as <c>GuideCompiledResult.Rendered</c> describes, and its <c>rendered</c> is that compiled marking's own text. With no authored marking, every such fact is missing, and the unit is covered only when there are none.</summary>
 public sealed record GuideScopeCoverage
 {
     /// <summary>Creates the record from the members it requires.</summary>
@@ -1208,19 +1414,21 @@ public sealed record DocumentGuideAssessment
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="status">Conservative status of the determined compilation.</param>
+    /// <param name="guides">Every guide the audit searched, in the order the Context holds them.</param>
     /// <param name="nominationCount">Number of lexical nominations.</param>
-    /// <param name="unresolvedCount">Number of unresolved nominations.</param>
+    /// <param name="unresolvedCount">Number of nominations the author still has to answer: those with no decision whose unit's marking does not already cover them.</param>
     /// <param name="acceptedCount">Number of accepted nominations.</param>
     /// <param name="rejectedCount">Number of rejected nominations.</param>
     /// <param name="evidenceSpanCount">Number of evidence spans.</param>
     /// <param name="unitCoverage">Determined/projected coverage for each evaluation unit.</param>
     /// <param name="determinedRequiredWhole">Whole-document requirement from accepted/manual facts.</param>
     /// <param name="projectedRequiredWhole">Advisory whole-document requirement including unresolved facts.</param>
-    /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement.</param>
-    /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement.</param>
-    public DocumentGuideAssessment(GuideCompilationStatus status, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage)
+    /// <param name="determinedWholeCoverage">Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</param>
+    /// <param name="projectedWholeCoverage">Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</param>
+    public DocumentGuideAssessment(GuideCompilationStatus status, IReadOnlyList<GuideSummary> guides, int nominationCount, int unresolvedCount, int acceptedCount, int rejectedCount, int evidenceSpanCount, IReadOnlyList<GuideScopeCoverage> unitCoverage, GuideCompiledResult? determinedRequiredWhole, GuideCompiledResult? projectedRequiredWhole, CoverageReport? determinedWholeCoverage, CoverageReport? projectedWholeCoverage)
     {
         Status = status;
+        Guides = guides ?? throw new ArgumentNullException(nameof(guides));
         NominationCount = nominationCount;
         UnresolvedCount = unresolvedCount;
         AcceptedCount = acceptedCount;
@@ -1236,10 +1444,13 @@ public sealed record DocumentGuideAssessment
     /// <summary>Conservative status of the determined compilation.</summary>
     public GuideCompilationStatus Status { get; }
 
+    /// <summary>Every guide the audit searched, in the order the Context holds them.</summary>
+    public IReadOnlyList<GuideSummary> Guides { get; }
+
     /// <summary>Number of lexical nominations.</summary>
     public int NominationCount { get; }
 
-    /// <summary>Number of unresolved nominations.</summary>
+    /// <summary>Number of nominations the author still has to answer: those with no decision whose unit's marking does not already cover them.</summary>
     public int UnresolvedCount { get; }
 
     /// <summary>Number of accepted nominations.</summary>
@@ -1260,10 +1471,10 @@ public sealed record DocumentGuideAssessment
     /// <summary>Advisory whole-document requirement including unresolved facts.</summary>
     public GuideCompiledResult? ProjectedRequiredWhole { get; }
 
-    /// <summary>Authored whole coverage of the determined requirement.</summary>
+    /// <summary>Authored whole coverage of the determined requirement, compared on the facts its own output writes, as <c>GuideScopeCoverage</c> describes. Null when there is no determined requirement.</summary>
     public CoverageReport? DeterminedWholeCoverage { get; }
 
-    /// <summary>Authored whole coverage of the projected requirement.</summary>
+    /// <summary>Authored whole coverage of the projected requirement, compared as <c>DeterminedWholeCoverage</c> is.</summary>
     public CoverageReport? ProjectedWholeCoverage { get; }
 
     /// <summary>Evidence and unit detail, omitted by the summary profile.</summary>
@@ -1289,6 +1500,169 @@ public sealed record ContextDocumentAuditResult
 
     /// <summary>Typed operation result.</summary>
     public DocumentAuditReport Result { get; }
+
+    /// <summary>Projection metadata, present only for document operations.</summary>
+    public DocumentResponseProjection ResponseProjection { get; }
+}
+
+/// <summary>What a decision on a guide finding was, as the runtime keeps it.</summary>
+public sealed record GuideDecisionRecord
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="decisionDigest">Digest of the decision and what it was decided about. It does not cover the time, the person, the person's reason or the result, so the same decision confirmed again, or by another person, has the same digest. A record is told apart by who decided and when.</param>
+    /// <param name="decidedAt">When the runtime answered, as an ISO 8601 timestamp.</param>
+    /// <param name="actor">The person who decided, as the host identified them. The runtime does not verify it.</param>
+    /// <param name="findingId">The finding decided on.</param>
+    /// <param name="decision">The decision.</param>
+    /// <param name="guide">The guide the rule belongs to.</param>
+    /// <param name="rule">The rule decided on.</param>
+    /// <param name="ruleName">The rule's name.</param>
+    /// <param name="passageText">The passage the finding was found in, cut on a character boundary at 8 KiB: 8192 bytes of UTF-8.</param>
+    /// <param name="passageTruncated">True when <paramref name="passageText"/> was cut.</param>
+    /// <param name="evidence">The evidence the rule matched, with the matched text.</param>
+    /// <param name="documentDigest">SHA-256 digest of the exact accepted UTF-8 document bytes.</param>
+    /// <param name="result">The whole marking the decision led to. Null when nothing was decided into one.</param>
+    public GuideDecisionRecord(string decisionDigest, string decidedAt, GuideActor actor, string findingId, GuideFindingDecision decision, GuideSummary guide, RuleReference rule, string ruleName, string passageText, bool passageTruncated, IReadOnlyList<ContentEvidenceSpan> evidence, string documentDigest, GuideDecisionResult? result)
+    {
+        DecisionDigest = decisionDigest ?? throw new ArgumentNullException(nameof(decisionDigest));
+        DecidedAt = decidedAt ?? throw new ArgumentNullException(nameof(decidedAt));
+        Actor = actor ?? throw new ArgumentNullException(nameof(actor));
+        FindingId = findingId ?? throw new ArgumentNullException(nameof(findingId));
+        Decision = decision;
+        Guide = guide ?? throw new ArgumentNullException(nameof(guide));
+        Rule = rule ?? throw new ArgumentNullException(nameof(rule));
+        RuleName = ruleName ?? throw new ArgumentNullException(nameof(ruleName));
+        PassageText = passageText ?? throw new ArgumentNullException(nameof(passageText));
+        PassageTruncated = passageTruncated;
+        Evidence = evidence ?? throw new ArgumentNullException(nameof(evidence));
+        DocumentDigest = documentDigest ?? throw new ArgumentNullException(nameof(documentDigest));
+        Result = result;
+    }
+
+    /// <summary>Digest of the decision and what it was decided about. It is not unique per record: the same decision confirmed again has the same digest.</summary>
+    public string DecisionDigest { get; }
+
+    /// <summary>When the runtime answered, as an ISO 8601 timestamp.</summary>
+    public string DecidedAt { get; }
+
+    /// <summary>The person who decided, as the host identified them. The runtime does not verify it.</summary>
+    public GuideActor Actor { get; }
+
+    /// <summary>The finding decided on.</summary>
+    public string FindingId { get; }
+
+    /// <summary>The decision.</summary>
+    public GuideFindingDecision Decision { get; }
+
+    /// <summary>The guide the rule belongs to.</summary>
+    public GuideSummary Guide { get; }
+
+    /// <summary>The rule decided on.</summary>
+    public RuleReference Rule { get; }
+
+    /// <summary>The rule's name.</summary>
+    public string RuleName { get; }
+
+    /// <summary>The passage the finding was found in, cut on a character boundary at 8 KiB: 8192 bytes of UTF-8.</summary>
+    public string PassageText { get; }
+
+    /// <summary>True when <see cref="PassageText"/> was cut.</summary>
+    public bool PassageTruncated { get; }
+
+    /// <summary>The evidence the rule matched, with the matched text.</summary>
+    public IReadOnlyList<ContentEvidenceSpan> Evidence { get; }
+
+    /// <summary>SHA-256 digest of the exact accepted UTF-8 document bytes.</summary>
+    public string DocumentDigest { get; }
+
+    /// <summary>The whole marking the decision led to. Null when nothing was decided into one.</summary>
+    public GuideDecisionResult? Result { get; }
+
+    /// <summary>The analyst's note, when one was given.</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>How the decision proposal was drafted, when the host said.</summary>
+    public DecisionProposalOrigin? ProposalOrigin { get; set; }
+
+    /// <summary>The rule's reference in its guide, such as an item number.</summary>
+    public string? Reference { get; set; }
+
+    /// <summary>The document's date, when the request gave one: a real calendar date, as <c>YYYY-MM-DD</c>.</summary>
+    public string? DocumentDate { get; set; }
+}
+
+/// <summary>The whole marking a decision led to.</summary>
+public sealed record GuideDecisionResult
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="rendered">The marking's own text, as <c>GuideCompiledResult.Rendered</c> defines it.</param>
+    /// <param name="assertions">The facts the marking states.</param>
+    /// <param name="surfaces">The marking's other surfaces that hold facts, as <c>GuideCompiledResult.Surfaces</c> defines them.</param>
+    /// <param name="basis">Each basis the marking rests on.</param>
+    public GuideDecisionResult(string rendered, IReadOnlyList<AssertionReference> assertions, IReadOnlyList<RenderedSurface> surfaces, IReadOnlyList<GuideBasis> basis)
+    {
+        Rendered = rendered ?? throw new ArgumentNullException(nameof(rendered));
+        Assertions = assertions ?? throw new ArgumentNullException(nameof(assertions));
+        Surfaces = surfaces ?? throw new ArgumentNullException(nameof(surfaces));
+        Basis = basis ?? throw new ArgumentNullException(nameof(basis));
+    }
+
+    /// <summary>The marking's own text, as <c>GuideCompiledResult.Rendered</c> defines it.</summary>
+    public string Rendered { get; }
+
+    /// <summary>The facts the marking states.</summary>
+    public IReadOnlyList<AssertionReference> Assertions { get; }
+
+    /// <summary>The marking's other surfaces that hold facts, as <c>GuideCompiledResult.Surfaces</c> defines them.</summary>
+    public IReadOnlyList<RenderedSurface> Surfaces { get; }
+
+    /// <summary>Each basis the marking rests on.</summary>
+    public IReadOnlyList<GuideBasis> Basis { get; }
+}
+
+/// <summary>The outcome of recording a decision on a guide finding.</summary>
+public sealed record DocumentDecisionResult
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="recorded">True only when the runtime's audit log wrote and synced the record. An in-process engine and a runtime with no audit log answer false.</param>
+    /// <param name="record">The record, always in full whatever the response profile. When <paramref name="recorded"/> is false it is what the runtime would keep.</param>
+    /// <param name="report">The audit with the decision applied.</param>
+    public DocumentDecisionResult(bool recorded, GuideDecisionRecord record, DocumentAuditReport report)
+    {
+        Recorded = recorded;
+        Record = record ?? throw new ArgumentNullException(nameof(record));
+        Report = report ?? throw new ArgumentNullException(nameof(report));
+    }
+
+    /// <summary>True only when the runtime's audit log wrote and synced the record.</summary>
+    public bool Recorded { get; }
+
+    /// <summary>The record, always in full whatever the response profile.</summary>
+    public GuideDecisionRecord Record { get; }
+
+    /// <summary>The audit with the decision applied.</summary>
+    public DocumentAuditReport Report { get; }
+}
+
+/// <summary>Resolved Context envelope returned by recording a decision on a guide finding.</summary>
+public sealed record ContextDocumentDecisionResult
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="resolution">Single resolved composition used throughout the operation.</param>
+    /// <param name="result">Typed operation result.</param>
+    /// <param name="responseProjection">Projection metadata, present only for document operations.</param>
+    public ContextDocumentDecisionResult(ContextResolution resolution, DocumentDecisionResult result, DocumentResponseProjection responseProjection)
+    {
+        Resolution = resolution ?? throw new ArgumentNullException(nameof(resolution));
+        Result = result ?? throw new ArgumentNullException(nameof(result));
+        ResponseProjection = responseProjection ?? throw new ArgumentNullException(nameof(responseProjection));
+    }
+
+    /// <summary>Single resolved composition used throughout the operation.</summary>
+    public ContextResolution Resolution { get; }
+
+    /// <summary>Typed operation result.</summary>
+    public DocumentDecisionResult Result { get; }
 
     /// <summary>Projection metadata, present only for document operations.</summary>
     public DocumentResponseProjection ResponseProjection { get; }

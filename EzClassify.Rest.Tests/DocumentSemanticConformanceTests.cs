@@ -158,6 +158,7 @@ public class DocumentSemanticConformanceTests
         var operationPath = operation switch
         {
             "auditDocument" => context.Path + "/document/audit",
+            "documentDecision" => context.Path + "/document/decision",
             "documentAccessRequirements" => context.Path + "/access/describe-requirements",
             // The .NET SDK has no CLI, but this case records a document-audit
             // envelope. Replaying it through AuditAsync still proves the shared
@@ -176,10 +177,15 @@ public class DocumentSemanticConformanceTests
             object result = operation switch
             {
                 "auditDocument" => await client.Document!.AuditAsync(
-                    RecipeText(recipe), DecodeGuideDeterminations(recipe), RecipeProfile(recipe)),
+                    RecipeText(recipe), DecodeGuideDeterminations(recipe), RecipeProfile(recipe),
+                    OptionalString(recipe, "documentDate"), DecodeActor(recipe)),
+                "documentDecision" => await client.Document!.DecideAsync(
+                    RecipeText(recipe), DecodeDecision(recipe), DecodeActor(recipe)!, DecodeGuideDeterminations(recipe),
+                    RecipeProfile(recipe), OptionalString(recipe, "documentDate")),
                 "documentAccessRequirements" => await ReplayRequirementsAsync(client.Access!, recipe),
                 "cliDocument" => await client.Document!.AuditAsync(
-                    RecipeText(recipe), DecodeGuideDeterminations(recipe), RecipeProfile(recipe)),
+                    RecipeText(recipe), DecodeGuideDeterminations(recipe), RecipeProfile(recipe),
+                    OptionalString(recipe, "documentDate"), DecodeActor(recipe)),
                 _ => throw new Xunit.Sdk.XunitException($"Unsupported semantic operation {operation}."),
             };
             output = ToWireNode(result)!;
@@ -247,7 +253,8 @@ public class DocumentSemanticConformanceTests
     {
         var operationKeys = operation switch
         {
-            "auditDocument" or "cliDocument" => new[] { "text", "guideDeterminations", "responseProfile" },
+            "auditDocument" or "cliDocument" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor" },
+            "documentDecision" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor", "determination" },
             "documentAccessRequirements" => new[] { "marking", "assertions" },
             _ => Array.Empty<string>(),
         };
@@ -266,7 +273,7 @@ public class DocumentSemanticConformanceTests
         {
             case "equals":
                 Assert.True(matches.Count == 1, $"{requestId}: expected one match for {path}, found {matches.Count}.");
-                AssertJsonEqual(assertion["value"], matches[0], requestId + ": " + path);
+                AssertJsonEqual(assertion["value"], OmitNullMembers(matches[0]), requestId + ": " + path);
                 break;
             case "present":
                 Assert.NotEmpty(matches);
@@ -337,6 +344,27 @@ public class DocumentSemanticConformanceTests
         AssertJsonEqual(expected, actual, path);
     }
 
+    // The wire omits an absent optional member; the DTOs read it back as null. An equals
+    // assertion compares the wire shape, so a null member inside the matched value is dropped
+    // first. A matched value that is itself null stays null.
+    private static JsonNode? OmitNullMembers(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                var pruned = new JsonObject();
+                foreach (var (key, value) in obj)
+                    if (value is not null) pruned[key] = OmitNullMembers(value);
+                return pruned;
+            case JsonArray array:
+                var items = new JsonArray();
+                foreach (var item in array) items.Add(OmitNullMembers(item));
+                return items;
+            default:
+                return node?.DeepClone();
+        }
+    }
+
     private static void AssertJsonEqual(JsonNode? expected, JsonNode? actual, string path)
     {
         Assert.True(JsonNode.DeepEquals(expected, actual), path + $": expected {expected}, received {actual}");
@@ -352,6 +380,12 @@ public class DocumentSemanticConformanceTests
         // through it proves the public DTOs serialize their raw tokens.
         if (value.GetType().GetCustomAttribute<JsonConverterAttribute>() is not null)
             return JsonSerializer.SerializeToNode(value, value.GetType());
+        if (value is IDictionary<string, Term> terms)
+        {
+            var map = new JsonObject();
+            foreach (var (key, term) in terms) map[key] = ToWireNode(term);
+            return map;
+        }
         if (value is IEnumerable enumerable)
         {
             var array = new JsonArray();
@@ -367,6 +401,23 @@ public class DocumentSemanticConformanceTests
 
     private static string ToCamelCase(string value) => char.ToLowerInvariant(value[0]) + value[1..];
 
+    private static GuideActor? DecodeActor(JsonObject recipe) =>
+        recipe["actor"] is JsonObject actor
+            ? new GuideActor(actor["id"]!.GetValue<string>(), actor["name"]!.GetValue<string>())
+            : null;
+
+    private static GuideFindingDetermination DecodeDecision(JsonObject recipe)
+    {
+        var decision = recipe["determination"]!.AsObject();
+        return new GuideFindingDetermination(
+            findingId: decision["findingId"]!.GetValue<string>(),
+            decision: GuideFindingDecision.Parse(decision["decision"]!.GetValue<string>()))
+        {
+            Reason = decision["reason"] is JsonValue reason ? reason.GetValue<string>() : null,
+            ProposalOrigin = decision["proposalOrigin"] is JsonValue origin ? DecisionProposalOrigin.Parse(origin.GetValue<string>()) : null,
+        };
+    }
+
     private static GuideDeterminationInput? DecodeGuideDeterminations(JsonObject recipe)
     {
         if (recipe["guideDeterminations"] is not JsonObject raw) return null;
@@ -375,10 +426,9 @@ public class DocumentSemanticConformanceTests
             var finding = item!.AsObject();
             return new GuideFindingDetermination(
                 findingId: finding["findingId"]!.GetValue<string>(),
-                documentDigest: finding["documentDigest"]!.GetValue<string>(),
-                decision: GuideFindingDecision.Parse(finding["decision"]!.GetValue<string>()),
-                reason: finding["reason"]!.GetValue<string>())
+                decision: GuideFindingDecision.Parse(finding["decision"]!.GetValue<string>()))
             {
+                Reason = finding["reason"] is JsonValue reason ? reason.GetValue<string>() : null,
                 ProposalOrigin = finding["proposalOrigin"] is JsonValue origin ? DecisionProposalOrigin.Parse(origin.GetValue<string>()) : null,
             };
         }).ToList();
