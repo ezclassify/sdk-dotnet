@@ -1,4 +1,4 @@
-// Code generated from json-schemas@d7d01ea66cd9f70bb6a77801629954842586b23cb93c51cc9651c73fadfe9f79 by gen.mjs@75f2fcb0c19a039775bfff57328b8295df0840efe327ff36e7f5a6965b31b13c. DO NOT EDIT.
+// Code generated from json-schemas@d7d01ea66cd9f70bb6a77801629954842586b23cb93c51cc9651c73fadfe9f79 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -703,7 +703,7 @@ public sealed record GuideRule
     public string? Description { get; set; }
 
     /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
-    public JsonElement? Duration { get; set; }
+    public GuideDuration? Duration { get; set; }
 
     /// <summary>Searchable terms for literal keyword filtering (absent on computed rules).</summary>
     public IReadOnlyList<string>? Keywords { get; set; }
