@@ -30,6 +30,8 @@ const leaves = {};
  * starting `Down.` answers 500; other prefixes answer a broken envelope.
  */
 const advisories = {};
+/** Every package and version the OSV stand-in was asked about. */
+const queries = [];
 /** OSV record endpoint stand-in: advisory id to its full record. */
 const records = {};
 /** Every path the stand-in was asked for, to prove what was not requested. */
@@ -60,6 +62,7 @@ before(async () => {
             req.on('data', (chunk) => (text += chunk));
             req.on('end', () => {
                 const { version, package: pkg } = JSON.parse(text);
+                queries.push(`${pkg.name}@${version}`);
                 const answer = (body) => {
                     res.writeHead(200, { 'content-type': 'application/json' });
                     res.end(JSON.stringify(body));
@@ -143,12 +146,6 @@ function toolsWith(tools = {}) {
     );
 }
 
-function propsText(versions) {
-    return `<Project><ItemGroup>${Object.entries(versions)
-        .map(([id, version]) => `<PackageVersion Include="${id}" Version="${version}" />`)
-        .join('')}</ItemGroup></Project>`;
-}
-
 function toolsText(tools) {
     return JSON.stringify({
         version: 1,
@@ -158,9 +155,10 @@ function toolsText(tools) {
 }
 
 /**
- * A throwaway git repository whose first commit holds the base pins and whose
- * second holds the head pins (`{ props, tools }`, each id to version). Returns
- * the environment that points the gate at its files with `HEAD~1` as the base.
+ * A throwaway git repository whose first commit holds the base tool manifests
+ * and whose second holds the head ones (`{ tools, other }`, each id to version;
+ * `other` is a second manifest). Returns the environment that points the gate at
+ * the manifests with `HEAD~1` as the base.
  */
 function repositoryWith(base, head) {
     const dir = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-git-'));
@@ -168,14 +166,13 @@ function repositoryWith(base, head) {
         execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', dir, ...args], { stdio: 'ignore' });
     git('init', '-q');
     for (const pins of [base, head]) {
-        writeFileSync(resolve(dir, 'Directory.Packages.props'), propsText(pins.props ?? {}));
         writeFileSync(resolve(dir, 'dotnet-tools.json'), toolsText(pins.tools ?? {}));
+        writeFileSync(resolve(dir, 'other-tools.json'), toolsText(pins.other ?? {}));
         git('add', '-A');
         git('commit', '-q', '--allow-empty', '-m', 'pins');
     }
     return {
-        EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES: resolve(dir, 'Directory.Packages.props'),
-        EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: resolve(dir, 'dotnet-tools.json'),
+        EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: [resolve(dir, 'dotnet-tools.json'), resolve(dir, 'other-tools.json')].join(','),
         EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: 'HEAD~1',
     };
 }
@@ -394,23 +391,19 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
     });
     const upTo = (fixed) => [{ introduced: '0' }, { fixed }];
 
-    /** One young package `id` pinned at `baseVersion` on the base and restored at `headVersion` on the head. */
-    const runPins = (id, baseVersion, headVersion, { tool = false } = {}) => {
+    /** One young tool `id` pinned at `baseVersion` on the base manifest and at `headVersion` on the current one. */
+    const runPins = (id, baseVersion, headVersion) => {
         publish(id, headVersion, isoDaysAgo(1));
-        const pins = (version) => (version === undefined ? {} : tool ? { tools: { [id]: version } } : { props: { [id]: version } });
+        const pins = (version) => (version === undefined ? {} : { tools: { [id]: version } });
         const env = repositoryWith(pins(baseVersion), pins(headVersion));
-        return run({
-            assets: tool ? assetsWith() : assetsWith({ [`${id}/${headVersion}`]: 'package' }),
-            tools: tool ? env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS : toolsWith(),
-            env,
-        });
+        return run({ assets: assetsWith(), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env });
     };
     /** `id` pinned at 1.0.0 on the base and 1.0.1 on the head, with `found` advisories on 1.0.0. */
-    const fixScenario = (id, found, candidateAdvisories = CLEAN, options) => {
+    const fixScenario = (id, found, candidateAdvisories = CLEAN) => {
         advisories[`NuGet:${id}@1.0.0`] = found;
         advisories[`NuGet:${id}@1.0.1`] = candidateAdvisories;
         for (const record of found) records[record.id] = record;
-        return runPins(id, '1.0.0', '1.0.1', options);
+        return runPins(id, '1.0.0', '1.0.1');
     };
     /** The advisory is served id-only and its detailed record is `detail`. */
     const detailScenario = (id, advisoryId, detail) => {
@@ -436,12 +429,6 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             /security fix: Fix\.Package@1\.0\.1 replaces 1\.0\.0; GHSA-aaaa-bbbb-cccc fixed in 1\.0\.1, CVE-2026-0001 fixed in 1\.0\.1\./,
         );
         assert.match(result.output, /Admitted 1 security fix\(es\) and 0 package\(s\) already pinned/);
-    });
-
-    it('admits a young pinned tool on the same evidence', async () => {
-        const result = await fixScenario('fix-tool', [osv('GHSA-dddd-eeee-ffff', 'fix-tool', upTo('1.0.1'))], CLEAN, { tool: true });
-        assert.equal(result.status, 0, result.output);
-        assert.match(result.output, /security fix: fix-tool@1\.0\.1 replaces 1\.0\.0; GHSA-dddd-eeee-ffff fixed in 1\.0\.1\./);
     });
 
     it('matches the package id without regard to case and orders versions as NuGet does', async () => {
@@ -585,7 +572,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         }
     });
 
-    it('refuses a young package that is new on the head', async () => {
+    it('refuses a young tool that is new on the current manifest', async () => {
         advisories['NuGet:New.Package@1.0.0'] = [osv('GHSA-newp-newp-newp', 'New.Package', upTo('1.0.1'))];
         refusedWithoutFix(await runPins('New.Package', undefined, '1.0.1'));
     });
@@ -593,10 +580,10 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
     it('refuses without a readable base', async () => {
         advisories['NuGet:Unbased.Package@1.0.0'] = [osv('GHSA-unbs-unbs-unbs', 'Unbased.Package', upTo('1.0.1'))];
         publish('Unbased.Package', '1.0.1', isoDaysAgo(1));
-        const env = repositoryWith({ props: { 'Unbased.Package': '1.0.0' } }, { props: { 'Unbased.Package': '1.0.1' } });
+        const env = repositoryWith({ tools: { 'Unbased.Package': '1.0.0' } }, { tools: { 'Unbased.Package': '1.0.1' } });
         for (const baseRef of ['', 'no-such-ref']) {
             const result = await run({
-                assets: assetsWith({ 'Unbased.Package/1.0.1': 'package' }),
+                assets: assetsWith(),
                 tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
                 env: { ...env, EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: baseRef },
             });
@@ -605,19 +592,104 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         }
     });
 
-    it('takes the replaced version only from the same source file', async () => {
-        // The tool manifest held the old version; the restored package comes from the central versions.
-        advisories['NuGet:Split.Package@1.0.0'] = [osv('GHSA-splt-splt-splt', 'Split.Package', upTo('1.0.1'))];
-        advisories['NuGet:Split.Package@1.0.1'] = CLEAN;
-        records['GHSA-splt-splt-splt'] = advisories['NuGet:Split.Package@1.0.0'][0];
-        publish('Split.Package', '1.0.1', isoDaysAgo(1));
-        const env = repositoryWith({ tools: { 'Split.Package': '1.0.0' } }, { props: { 'Split.Package': '1.0.1' } });
-        const result = await run({
-            assets: assetsWith({ 'Split.Package/1.0.1': 'package' }),
-            tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
-            env,
-        });
+    it('takes the replaced version only from the same manifest file', async () => {
+        advisories['NuGet:Split.Tool@1.0.0'] = [osv('GHSA-splt-splt-splt', 'Split.Tool', upTo('1.0.1'))];
+        advisories['NuGet:Split.Tool@1.0.1'] = CLEAN;
+        records['GHSA-splt-splt-splt'] = advisories['NuGet:Split.Tool@1.0.0'][0];
+        publish('Split.Tool', '1.0.1', isoDaysAgo(1));
+        // The base pinned the old version in one manifest; the current pin is in another.
+        const env = repositoryWith({ tools: { 'Split.Tool': '1.0.0' } }, { other: { 'Split.Tool': '1.0.1' } });
+        const result = await run({ assets: assetsWith(), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env });
         refusedWithoutFix(result);
+    });
+
+    describe('restored packages keep the ordinary window', () => {
+        it('refuses a young restored package whatever the base or advisories say, asking no advisory source', async () => {
+            advisories['NuGet:Restored.Package@1.0.0'] = [osv('GHSA-rest-rest-rest', 'Restored.Package', upTo('1.0.1'))];
+            advisories['NuGet:Restored.Package@1.0.1'] = CLEAN;
+            publish('Restored.Package', '1.0.1', isoDaysAgo(1));
+            publish('Pinned.Package', '1.0.1', isoDaysAgo(1));
+            const env = repositoryWith(
+                { tools: { 'Restored.Package': '1.0.0', 'Pinned.Package': '1.0.1' } },
+                { tools: { 'Restored.Package': '1.0.1', 'Pinned.Package': '1.0.1' } },
+            );
+            const asked = queries.length;
+            const result = await run({
+                assets: assetsWith({ 'Restored.Package/1.0.1': 'package', 'Pinned.Package/1.0.1': 'package' }),
+                tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
+                env,
+            });
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /Restored\.Package@1\.0\.1 \(.*\) published/);
+            assert.match(result.output, /Pinned\.Package@1\.0\.1 \(.*\) published/);
+            assert.doesNotMatch(result.output, /security fix:|already pinned/);
+            assert.equal(queries.length, asked);
+        });
+
+        it('keeps the ordinary window for a tool when a restore used a local folder feed', async () => {
+            advisories['NuGet:Folder.Tool@1.0.0'] = [osv('GHSA-fold-fold-fold', 'Folder.Tool', upTo('1.0.1'))];
+            advisories['NuGet:Folder.Tool@1.0.1'] = CLEAN;
+            publish('Folder.Tool', '1.0.1', isoDaysAgo(1));
+            const env = repositoryWith({ tools: { 'Folder.Tool': '1.0.0' } }, { tools: { 'Folder.Tool': '1.0.1' } });
+            const asked = queries.length;
+            const result = await run({
+                assets: assetsWith({}, [NUGET_ORG, '/var/local-feed']),
+                tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS,
+                env,
+            });
+            refusedWithoutFix(result);
+            assert.equal(queries.length, asked);
+        });
+    });
+
+    describe('advisory entries of other kinds', () => {
+        const git = (range, extra = {}) => ({ package: { name: 'Gitonly.Package', ecosystem: 'NuGet' }, ranges: [{ type: 'GIT', repo: 'https://example.test/r', events: range }], ...extra });
+        const fixAdvisory = (id) => osv(id, 'Gitonly.Package', upTo('1.0.1'));
+        const withEntries = (id, ...entries) => ({ id, affected: entries });
+
+        it('keeps the window for a queried package with GIT-only evidence, even beside an advisory that proves a fix', async () => {
+            const result = await fixScenario('Gitonly.Package', [
+                fixAdvisory('GHSA-gofx-gofx-gof1'),
+                withEntries('GHSA-gogt-gogt-gog2', git(upTo('abc123'))),
+            ]);
+            refusedWithoutFix(result);
+        });
+
+        it('lets a package-less or other-package supplemental entry sit beside explicit fix evidence', async () => {
+            const record = fixAdvisory('GHSA-supp-supp-sup1');
+            record.affected.push(
+                { ranges: [{ type: 'GIT', events: upTo('abc123') }] },
+                { package: { name: 'Someone.Else', ecosystem: 'NuGet' }, ranges: [{ type: 'GIT', events: upTo('abc123') }] },
+                git(upTo('abc123'), { versions: ['0.9.0'] }),
+            );
+            // The matching package's own GIT range beside its ECOSYSTEM range is skipped as well.
+            record.affected[0].ranges.push({ type: 'GIT', events: upTo('abc123') });
+            const result = await fixScenario('Gitonly.Package', [record]);
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /GHSA-supp-supp-sup1 fixed in 1\.0\.1/);
+        });
+
+        it('settles a GIT-only entry by its versions list: unlisted does not apply, listed gives no fix', async () => {
+            const admitted = await fixScenario('Gitonly.Package', [
+                fixAdvisory('GHSA-gnot-gnot-gnt1'),
+                withEntries('GHSA-gnot-gnot-gnt2', git(upTo('abc123'), { versions: ['0.5.0'] })),
+            ]);
+            assert.equal(admitted.status, 0, admitted.output);
+            refusedWithoutFix(await fixScenario('Gitonly.Package', [
+                fixAdvisory('GHSA-glst-glst-gls1'),
+                withEntries('GHSA-glst-glst-gls2', git(upTo('abc123'), { versions: ['1.0.0'] })),
+            ]));
+        });
+
+        it('compares versions lists by NuGet equality and refuses a value it cannot parse', async () => {
+            // 1.0.1.0 and 1.0.1+build are the candidate 1.0.1 by NuGet equality.
+            for (const [id, listed] of [['Equal.Zero', '1.0.1.0'], ['Equal.Build', '1.0.1+build.5']]) {
+                const record = osv(`GHSA-${id}`, id, upTo('1.0.1'), { affected: { versions: [listed] } });
+                refusedWithoutFix(await fixScenario(id, [record]));
+            }
+            const record = osv('GHSA-bad-list', 'Badlist.Package', upTo('1.0.1'), { affected: { versions: ['one point oh'] } });
+            refusedWithoutFix(await fixScenario('Badlist.Package', [record]));
+        });
     });
 
     it('admits a young version the base already pins unchanged, asking no advisory source', async () => {
@@ -625,6 +697,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         assert.equal(result.status, 0, result.output);
         assert.match(result.output, /0 security fix\(es\) and 1 package\(s\) already pinned unchanged on the base/);
         assert.doesNotMatch(result.output, /security fix:/);
+        assert.equal(queries.filter((query) => query.startsWith('Down.Held')).length, 0);
     });
 
     it('treats a base pin and a restored version that NuGet reads as equal as unchanged', async () => {
@@ -656,18 +729,15 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             git(origin, 'commit', '-q', '--allow-empty', '-m', 'initial');
             const clone = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-clone-'));
             execFileSync('git', ['clone', '-q', '--depth=1', `file://${origin}`, clone]);
-            writeFileSync(resolve(origin, 'Directory.Packages.props'), propsText({ [id]: baseVersion }));
-            writeFileSync(resolve(origin, 'dotnet-tools.json'), toolsText({}));
+            writeFileSync(resolve(origin, 'dotnet-tools.json'), toolsText({ [id]: baseVersion }));
             git(origin, 'add', '-A');
             git(origin, 'commit', '-q', '-m', 'base');
-            writeFileSync(resolve(clone, 'Directory.Packages.props'), propsText({ [id]: headVersion }));
-            writeFileSync(resolve(clone, 'dotnet-tools.json'), toolsText({}));
+            writeFileSync(resolve(clone, 'dotnet-tools.json'), toolsText({ [id]: headVersion }));
             git(clone, 'add', '-A');
             git(clone, 'commit', '-q', '-m', 'head');
             return {
                 origin,
                 env: {
-                    EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES: resolve(clone, 'Directory.Packages.props'),
                     EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS: resolve(clone, 'dotnet-tools.json'),
                 },
                 baseSha: git(origin, 'rev-parse', 'HEAD'),
@@ -687,7 +757,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         }
 
         const runIn = (id, { env }, extra) =>
-            run({ assets: assetsWith({ [`${id}/1.0.1`]: 'package' }), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env: { ...env, ...extra } });
+            run({ assets: assetsWith(), tools: env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS, env: { ...env, ...extra } });
 
         it('fetches the exact commit a pull request event names as its base', async () => {
             const fixed = fixture('Pr.Package');
@@ -708,7 +778,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         it('compares the event commit even after the base branch has advanced', async () => {
             const fixed = fixture('Moved.Package');
             // The branch moves on: its tip now pins the candidate, so judging the tip would read "unchanged".
-            writeFileSync(resolve(fixed.origin, 'Directory.Packages.props'), propsText({ 'Moved.Package': '1.0.1' }));
+            writeFileSync(resolve(fixed.origin, 'dotnet-tools.json'), toolsText({ 'Moved.Package': '1.0.1' }));
             git(fixed.origin, 'add', '-A');
             git(fixed.origin, 'commit', '-q', '-m', 'advance');
             const result = await runIn('Moved.Package', fixed, {
@@ -737,7 +807,7 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
 
         it('admits nothing when a given base ref has no merge base with HEAD', async () => {
             const fixed = fixture('Nomerge.Package');
-            const clone = dirname(fixed.env.EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES);
+            const clone = dirname(fixed.env.EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS);
             git(clone, 'fetch', '-q', '--no-tags', '--depth=1', 'origin', fixed.baseSha);
             git(clone, 'branch', 'unrelated-base', fixed.baseSha);
             const result = await runIn('Nomerge.Package', fixed, { EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: 'unrelated-base' });

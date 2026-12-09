@@ -23,39 +23,50 @@
  *   source is not a registry; a package it supplies is still dated against
  *   nuget.org by id and version.
  *
- * The gate judges what a change brings into the tree. No NuGet lockfile is
- * committed, so the base is what the repository does commit: the central
- * package versions (`Directory.Packages.props`) for restored packages and each
- * pinned tool manifest for its tools, read from git at the base commit. A
- * package is only ever compared with the evidence file of its own source. The
- * base records no checksum, and every package comes from nuget.org, which never
- * serves different bytes for an id and version, so an id and version identify
- * an artifact. A package inside the window that the base already pins at the
- * same version is not entering in this change and is admitted without a query.
- * A transitive package has no base entry and is judged by the window alone.
+ * Restored packages always get the ordinary window. No NuGet lockfile is
+ * committed, so there is no record of which packages the base's restore
+ * resolved, and a version declared in `Directory.Packages.props` does not show
+ * that any project installed it. A restored package inside the window is
+ * refused, a transitive one included, with no advisory query.
  *
- * A package inside the window is otherwise admitted only on affirmative
- * evidence that it is a security fix for the versions it replaces: the versions
- * the base pins for that id which this source no longer resolves. All must hold:
- * the candidate and the replaced versions are valid NuGet versions; OSV holds at
- * least one active advisory that names this package and contains a replaced
- * version (a record without `affected` is completed from `/v1/vulns/{id}` and
- * validated like a query record; withdrawn ones are dropped); for every such
- * advisory, the `fixed` event that closes the interval containing the replaced
- * version exists and sits at or below the candidate, an open interval or one
- * closed by `last_affected` or `limit` is no evidence, and the candidate lies
- * outside every range and `versions` list of every entry for the package; no
- * SEMVER or ECOSYSTEM range is unevaluable (an unparseable event, no
- * `introduced`); and OSV holds no active advisory for the candidate. Ranges of
- * other types (GIT) carry commit hashes, give no evidence and are skipped; the
- * advisory is judged on the SEMVER and ECOSYSTEM ranges beside them. Versions
- * compare by NuGet equality, so a base pin of `1.0` and a restored `1.0.0` are
- * the same version.
- * Versions are ordered by NuGet's own rules (`nuget-version.mjs`). A new
- * package, an unreadable base, a missing base or an advisory source that cannot
- * answer, or answers a shape other than the documented one, leaves the package
- * refused. OSV is asked only about packages inside the window. Each admission
- * prints the advisory ids with the fixed version that covers the candidate.
+ * The pinned local tool manifests are the one early admission. A tool is judged
+ * only against the same manifest file as committed at the base commit: the base
+ * evidence is the exact version that manifest pins for the tool's id there, and
+ * the candidate is the version the current manifest pins for it. Nothing else
+ * stands in for that evidence, and a tool whose id and version are also restored
+ * as a package is refused. nuget.org never serves different bytes for an id and
+ * version, so an id and version identify an artifact; the base records no
+ * checksum. Early admission applies only when every restore graph names no
+ * feed but nuget.org, which is the registry the publish times come from and the
+ * one OSV's NuGet ecosystem describes; a local folder source keeps the ordinary
+ * window. Versions compare by NuGet equality, so a pin of `1.0` and `1.0.0` are
+ * one version.
+ *
+ * A tool inside the window that the base manifest already pins at the same
+ * version is admitted without a query. Otherwise it is admitted only on
+ * affirmative evidence that it is a security fix for the versions it replaces:
+ * the versions the base manifest pins for that id which the current manifest no
+ * longer pins. All must hold: the candidate and the replaced versions are valid
+ * NuGet versions; OSV holds at least one active advisory that names this package
+ * and contains a replaced version (a record without `affected` is completed from
+ * `/v1/vulns/{id}` and validated like a query record; withdrawn ones are
+ * dropped); for every such advisory, the `fixed` event that closes the interval
+ * containing the replaced version exists and sits at or below the candidate, an
+ * open interval or one closed by `last_affected` or `limit` is no evidence, and
+ * the candidate lies outside every range and `versions` list of every entry for
+ * the package; and OSV holds no active advisory for the candidate. Entries with
+ * no `package`, or for another package or ecosystem, are ignored. `versions`
+ * values compare by NuGet equality. An advisory is unresolved, and the tool
+ * keeps the ordinary window, when a SEMVER or ECOSYSTEM range has an event NuGet
+ * cannot parse or no `introduced`, a `versions` value does not parse, or an
+ * entry for the package has no range of those types (GIT only) and no `versions`
+ * list; a GIT-only entry with a `versions` list that omits the replaced version
+ * does not apply, and one that names it gives no fix evidence. A GIT range beside
+ * a SEMVER or ECOSYSTEM range in one entry is skipped. A new tool, an unreadable
+ * base, a missing base or an advisory source that cannot answer, or answers a
+ * shape other than the documented one, leaves the tool refused. OSV is asked
+ * only about tools inside the window. Each admission prints the advisory ids
+ * with the fixed version that covers the candidate.
  *
  * With no base ref given, the gate takes its base from the GitHub Actions event
  * file at `GITHUB_EVENT_PATH`: `pull_request.base.sha` for a pull request,
@@ -78,14 +89,13 @@
  *
  *     node scripts/check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...]
  *     [--tool-manifest=PATH,PATH,...] [--registration=URL]
- *     [--central-packages=PATH] [--base-ref=REF] [--advisory-api=URL]
+ *     [--base-ref=REF] [--advisory-api=URL]
  *
  * Each flag also has an environment form, which is what the tests use:
  * `EZCLASSIFY_DEPENDENCY_AGE_DAYS`, `EZCLASSIFY_DEPENDENCY_AGE_ASSETS`,
  * `EZCLASSIFY_DEPENDENCY_AGE_TOOL_MANIFESTS` (both comma-separated), and
  * `EZCLASSIFY_DEPENDENCY_AGE_NUGET_REGISTRATION` (the registration base asked
- * for publish times), `EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES` (the central
- * package versions file), `EZCLASSIFY_DEPENDENCY_AGE_BASE_REF` (the pull
+ * for publish times), `EZCLASSIFY_DEPENDENCY_AGE_BASE_REF` (the pull
  * request's base commit; `BASE_SHA` is used when it is absent), and
  * `EZCLASSIFY_DEPENDENCY_AGE_ADVISORY_API` (the OSV endpoint).
  * `EZCLASSIFY_DEPENDENCY_AGE_OVERALL_TIMEOUT_MS` shortens the overall bound.
@@ -155,15 +165,13 @@ const DEFAULT_TOOL_MANIFESTS = ['docs/.config/dotnet-tools.json'];
 /** The source name of packages the restore graphs resolved; a tool's source is its manifest path. */
 const RESTORE = 'restore';
 
-const DEFAULT_CENTRAL_PACKAGES = 'Directory.Packages.props';
-
 const USAGE =
-    'Usage: check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...] [--tool-manifest=PATH,PATH,...] [--registration=URL] [--central-packages=PATH] [--base-ref=REF] [--advisory-api=URL]';
+    'Usage: check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...] [--tool-manifest=PATH,PATH,...] [--registration=URL] [--base-ref=REF] [--advisory-api=URL]';
 
 function parseArguments(argv) {
     const options = {};
     for (const argument of argv) {
-        const match = /^--(days|assets|tool-manifest|registration|central-packages|base-ref|advisory-api)=(.+)$/.exec(argument);
+        const match = /^--(days|assets|tool-manifest|registration|base-ref|advisory-api)=(.+)$/.exec(argument);
         if (!match) {
             throw new Error(`Unrecognized argument "${argument}". ${USAGE}`);
         }
@@ -247,12 +255,6 @@ function resolveAdvisoryApi(options) {
     return raw.replace(/\/+$/, '');
 }
 
-function resolveCentralPackages(options) {
-    const raw =
-        options['central-packages'] ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_CENTRAL_PACKAGES;
-    return resolve(raw || resolve(repositoryRoot, DEFAULT_CENTRAL_PACKAGES));
-}
-
 function resolveBaseRef(options) {
     return options['base-ref'] ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_BASE_REF ?? process.env.BASE_SHA;
 }
@@ -288,6 +290,7 @@ function collectRestoredPackages(assetsPaths) {
     const packages = new Map();
     const refused = [];
     let projectReferences = 0;
+    let publicFeedOnly = true;
     for (const path of assetsPaths) {
         const where = displayPath(path);
         const assets = readJson(path, ' Run `dotnet restore EzClassify.sln` first.');
@@ -295,7 +298,10 @@ function collectRestoredPackages(assetsPaths) {
             throw new Error(`${where} has no "libraries" section; is it a project.assets.json?`);
         }
         for (const source of Object.keys(assets.project?.restore?.sources ?? {})) {
-            if (!/^https?:\/\//i.test(source)) continue;
+            if (!/^https?:\/\//i.test(source)) {
+                publicFeedOnly = false;
+                continue;
+            }
             if (source.replace(/\/+$/, '').toLowerCase() === NUGET_ORG_FEED) continue;
             refused.push({
                 entry: { id: source, version: '', where },
@@ -323,7 +329,7 @@ function collectRestoredPackages(assetsPaths) {
             addPackage(packages, { id, version, where, source: RESTORE });
         }
     }
-    return { packages, refused, projectReferences };
+    return { packages, refused, projectReferences, publicFeedOnly };
 }
 
 /** Add the exact tool versions the tool manifests pin. */
@@ -494,8 +500,9 @@ async function fetchAdvisoryRecord(advisoryApi, id, deadline) {
  * - `{ kind: 'unproven' }` when the record cannot be settled: a matching entry
  *   has a SEMVER or ECOSYSTEM range this gate cannot evaluate (`last_affected`,
  *   `limit`, a version NuGet cannot parse, no `introduced` event, a malformed
- *   shape), a matching entry affects the candidate by range
- *   or `versions` list, or the replaced version is affected without a `fixed`
+ *   shape), a `versions` value NuGet cannot parse, no range of a supported type
+ *   and no `versions` list (a GIT-only entry), a matching entry affects the
+ *   candidate by range or `versions` list, or the replaced version is affected without a `fixed`
  *   event that closes its own interval and sits at or below the candidate;
  * - `{ kind: 'unrelated' }` when every matching entry evaluates and none
  *   contains the replaced version (and none affects the candidate);
@@ -504,7 +511,9 @@ async function fetchAdvisoryRecord(advisoryApi, id, deadline) {
  *
  * A fix closing a different interval proves a different transition and is not
  * credited. A `versions` list can show the replaced version affected but gives no
- * fix. GIT ranges carry commit hashes and play no part.
+ * fix; a list that does not name the replaced version means a GIT-only entry
+ * does not apply. A GIT range beside a SEMVER or ECOSYSTEM range in one entry
+ * is skipped.
  */
 function judgeAdvisory(record, entry, replacedText, candidateText) {
     const replaced = parseNuGetVersion(replacedText);
@@ -517,19 +526,25 @@ function judgeAdvisory(record, entry, replacedText, candidateText) {
         if (pkg.name.toLowerCase() !== entry.id.toLowerCase()) continue;
         if (affected.versions !== undefined && !Array.isArray(affected.versions)) return { kind: 'unproven' };
         if (affected.ranges !== undefined && !Array.isArray(affected.ranges)) return { kind: 'unproven' };
-        const listed = affected.versions ?? [];
-        const listedContains = (version) =>
-            listed.some((item) => {
-                const parsed = parseNuGetVersion(item);
-                return parsed !== null && compareNuGetVersions(parsed, version.parsed) === 0;
-            });
-        if (listedContains({ parsed: candidate })) return { kind: 'unproven' };
-        let contains = listedContains({ parsed: replaced });
+        // `versions` values compare by NuGet equality, the comparison range
+        // ordering uses; a value NuGet cannot parse cannot be compared and
+        // leaves the advisory unresolved.
+        const listed = [];
+        for (const text of affected.versions ?? []) {
+            const version = parseNuGetVersion(text);
+            if (version === null) return { kind: 'unproven' };
+            listed.push(version);
+        }
+        const isListed = (version) => listed.some((item) => compareNuGetVersions(item, version) === 0);
+        if (isListed(candidate)) return { kind: 'unproven' };
+        let contains = isListed(replaced);
         let fixedFromRange = true;
         let intervals = false;
+        let evaluated = false;
         for (const range of affected.ranges ?? []) {
             if (!isPlainObject(range)) return { kind: 'unproven' };
             if (range.type !== 'SEMVER' && range.type !== 'ECOSYSTEM') continue;
+            evaluated = true;
             const events = parseRangeEvents(range.events);
             if (events === null) return { kind: 'unproven' };
             if (affectedByEvents(events, candidate)) return { kind: 'unproven' };
@@ -543,6 +558,9 @@ function judgeAdvisory(record, entry, replacedText, candidateText) {
                 closing = end;
             }
         }
+        // An entry for this package with no range this gate can evaluate (GIT
+        // only) is settled by its `versions` list, or is unresolved without one.
+        if (!evaluated && affected.versions === undefined) return { kind: 'unproven' };
         if (!contains) continue;
         related = true;
         // A version list alone, or an interval that is open or closes late, is no fix.
@@ -668,28 +686,17 @@ function readBaseFile(filePath, commit) {
 }
 
 /**
- * What one evidence file pins, as lowercase `id -> Set(lowercase version)`, or
- * null when the text is not readable. `kind` is `props` for the central package
- * versions and `tools` for a tool manifest.
+ * What one tool manifest pins, as lowercase `id -> Set(lowercase version)`, or
+ * null when the text is not readable.
  */
-function parsePins(kind, text) {
+function parseToolPins(text) {
     const versions = new Map();
-    const add = (id, version) => {
-        const key = id.toLowerCase();
-        if (!versions.has(key)) versions.set(key, new Set());
-        versions.get(key).add(version.toLowerCase());
-    };
     try {
-        if (kind === 'props') {
-            for (const [, attributes] of text.matchAll(/<PackageVersion\b([^>]*)>/g)) {
-                const id = /\b(?:Include|Update)="([^"]+)"/.exec(attributes)?.[1];
-                const version = /\bVersion="([^"]+)"/.exec(attributes)?.[1];
-                if (id !== undefined && version !== undefined) add(id, version);
-            }
-        } else {
-            for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
-                if (typeof tool?.version === 'string') add(id, tool.version);
-            }
+        for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
+            if (typeof tool?.version !== 'string') continue;
+            const key = id.toLowerCase();
+            if (!versions.has(key)) versions.set(key, new Set());
+            versions.get(key).add(tool.version.toLowerCase());
         }
     } catch {
         return null;
@@ -699,8 +706,8 @@ function parsePins(kind, text) {
 
 /**
  * Decide whether a package inside the window is a security fix, judged inside
- * one evidence file and its own base: `view.base` is what that file pinned on
- * the base and `view.current` what this run resolves from the same source.
+ * one tool manifest and its own base: `view.base` is what that manifest pinned
+ * at the base commit and `view.current` what the current manifest pins.
  * Returns `{ unchanged: true }` when the base pins that same version,
  * `{ replaced, fixes }` (advisory id to the fixed version that closes the
  * replaced version's interval and covers the candidate) when it is a security
@@ -785,7 +792,6 @@ async function main() {
     const registration = resolveRegistration(options);
     const advisoryApi = resolveAdvisoryApi(options);
     const baseRef = resolveBaseRef(options);
-    const centralPackages = resolveCentralPackages(options);
     const toolManifests = resolveToolManifests(options);
 
     const restored = collectRestoredPackages(resolveAssetsPaths(options));
@@ -849,33 +855,35 @@ async function main() {
         }
 
         if (young.length > 0) {
-            // Each source judges the package against its own base file: the
-            // central package versions for restored packages, a tool manifest
-            // for its tools. Never against another file.
+            // A tool is judged against its own manifest at the base commit.
+            // Restored packages have no base evidence and keep the window.
             const sources = new Map();
             const viewOf = (source) => {
                 if (!sources.has(source)) {
-                    const kind = source === RESTORE ? 'props' : 'tools';
-                    const file = source === RESTORE ? centralPackages : source;
                     const current = new Map();
                     for (const { id, version, sources: held } of packages) {
                         if (!held.has(source)) continue;
                         if (!current.has(id.toLowerCase())) current.set(id.toLowerCase(), new Set());
                         current.get(id.toLowerCase()).add(version.toLowerCase());
                     }
-                    const text = commit === null ? null : readBaseFile(file, commit);
-                    sources.set(source, { current, base: text === null ? null : parsePins(kind, text) });
+                    const commit = resolveBaseCommit(dirname(source), baseRef);
+                    const text = commit === null ? null : readBaseFile(source, commit);
+                    const base = text === null ? null : parseToolPins(text);
+                    if (base === null) {
+                        console.error(
+                            'Dependency quarantine: the base could not be read, so no security fix or unchanged version is admitted.',
+                        );
+                    }
+                    sources.set(source, { current, base });
                 }
                 return sources.get(source);
             };
-            const commit = resolveBaseCommit(dirname(centralPackages), baseRef);
-            if (commit === null) {
-                console.error(
-                    'Dependency quarantine: the base could not be read, so no security fix or unchanged version is admitted.',
-                );
-            }
             for (const violation of young) {
                 const { entry } = violation;
+                if (entry.sources.has(RESTORE) || !restored.publicFeedOnly) {
+                    violations.push(violation);
+                    continue;
+                }
                 const verdicts = [];
                 for (const source of entry.sources) {
                     verdicts.push(await judgeYoungEntry(entry, viewOf(source), advisoryApi, overall.signal));
