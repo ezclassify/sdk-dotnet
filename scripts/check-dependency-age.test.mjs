@@ -8,10 +8,10 @@
  * so no test reaches the network. Run with `node --test scripts/*.test.mjs`.
  */
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, resolve } from 'node:path';
+import { delimiter, dirname, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -69,6 +69,7 @@ before(async () => {
                 };
                 if (pkg.name.startsWith('Down.')) return void res.writeHead(500).end('{}');
                 if (pkg.name.startsWith('Garbled.')) return answer({ vulns: 'none' });
+                if (pkg.name.startsWith('ErrorEnvelope.')) return answer({ error: 'advisory lookup unavailable' });
                 if (pkg.name.startsWith('Array.')) return answer([]);
                 if (pkg.name.startsWith('Badvulns.')) return answer({ vulns: [1] });
                 if (pkg.name.startsWith('Badtoken.')) return answer({ vulns: [], next_page_token: 5 });
@@ -178,15 +179,94 @@ function repositoryWith(base, head) {
 }
 
 /**
+ * A committed base and a candidate with one restored target. The restore
+ * stand-in can only read the fixture after the gate checks out the base.
+ */
+function repositoryWithRestore(base, candidate, {
+    multiTarget = false,
+    baseProject = 'Client',
+    candidateProject = baseProject,
+} = {}) {
+    const dir = mkdtempSync(resolve(tmpdir(), 'ezclassify-dependency-age-restore-'));
+    const script = resolve(dir, 'scripts/check-dependency-age.mjs');
+    mkdirSync(dirname(script));
+    copyFileSync(gate, script);
+    copyFileSync(resolve(repositoryRoot, 'scripts/nuget-version.mjs'), resolve(dir, 'scripts/nuget-version.mjs'));
+    mkdirSync(resolve(dir, 'Client'));
+    for (const project of new Set([baseProject, candidateProject])) {
+        writeFileSync(resolve(dir, `Client/${project}.csproj`), '<Project />');
+    }
+
+    function graph(entries, projectName, root) {
+        const libraries = {};
+        const frameworks = {};
+        const targets = {};
+        for (const [target, packages] of Object.entries(multiTarget ? entries : { 'net8.0': entries })) {
+            const dependencies = {};
+            const resolved = {};
+            for (const [name, { version, direct, requires }] of Object.entries(packages)) {
+                const key = `${name}/${version}`;
+                libraries[key] = { type: 'package' };
+                resolved[key] = { type: 'package', dependencies: requires };
+                if (direct) dependencies[name] = { target: 'Package', version: `[${version}, )`, versionCentrallyManaged: true };
+            }
+            frameworks[target] = { dependencies };
+            targets[target] = resolved;
+        }
+        return JSON.stringify({
+            libraries,
+            targets,
+            project: {
+                restore: { projectPath: `${root}/Client/${projectName}.csproj`, sources: { [NUGET_ORG]: {} } },
+                frameworks,
+            },
+        });
+    }
+
+    const git = (...args) =>
+        execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.test', '-C', dir, ...args], { stdio: 'ignore' });
+    git('init', '-q');
+    writeFileSync(resolve(dir, 'EzClassify.sln'), `Project("test") = "Client", "Client/${baseProject}.csproj"\n`);
+    writeFileSync(resolve(dir, 'restore-fixture.json'), graph(base, baseProject, '/__RESTORE_ROOT__'));
+    git('add', 'EzClassify.sln', 'restore-fixture.json', `Client/${baseProject}.csproj`);
+    git('commit', '-qm', 'base');
+    writeFileSync(resolve(dir, 'EzClassify.sln'), `Project("test") = "Client", "Client/${candidateProject}.csproj"\n`);
+    writeFileSync(resolve(dir, 'restore-fixture.json'), graph(candidate, candidateProject, '/__RESTORE_ROOT__'));
+    git('add', 'EzClassify.sln', 'restore-fixture.json', `Client/${candidateProject}.csproj`);
+    git('commit', '-q', '--allow-empty', '-m', 'candidate');
+
+    const assets = resolve(dir, 'Client/obj/project.assets.json');
+    mkdirSync(dirname(assets), { recursive: true });
+    writeFileSync(assets, graph(candidate, candidateProject, realpathSync(dir)));
+    const bin = resolve(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(resolve(bin, 'dotnet'), `#!/bin/sh
+set -eu
+test "$1" = restore
+test "$2" = EzClassify.sln
+test "$3" = --source
+test "$4" = ${NUGET_ORG}
+mkdir -p Client/obj
+sed "s|/__RESTORE_ROOT__|$(pwd -P)|g" restore-fixture.json > Client/obj/project.assets.json
+`, { mode: 0o755 });
+
+    return {
+        script,
+        assets,
+        env: { PATH: [bin, process.env.PATH].join(delimiter), EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: 'HEAD^' },
+    };
+}
+
+/**
  * Run the gate. Asynchronous on purpose: the stand-in registry is served from
  * this same process, so a synchronous spawn would block the event loop and the
  * gate's requests would never be answered.
  */
-function run({ assets = assetsWith(), tools = toolsWith(), env = {}, nodeArguments = [] } = {}) {
+function run({ script = gate, assets = assetsWith(), tools = toolsWith(), env = {}, nodeArguments = [] } = {}) {
     return new Promise((settle) => {
         execFile(
             process.execPath,
-            [...nodeArguments, gate],
+            [...nodeArguments, script],
             {
                 cwd: repositoryRoot,
                 env: {
@@ -198,6 +278,7 @@ function run({ assets = assetsWith(), tools = toolsWith(), env = {}, nodeArgumen
                     EZCLASSIFY_DEPENDENCY_AGE_BASE_REF: '',
                     BASE_SHA: '',
                     GITHUB_BASE_REF: '',
+                    GITHUB_EVENT_NAME: '',
                     GITHUB_EVENT_PATH: '',
                     ...env,
                 },
@@ -603,8 +684,8 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
         refusedWithoutFix(result);
     });
 
-    describe('restored packages keep the ordinary window', () => {
-        it('refuses a young restored package whatever the base or advisories say, asking no advisory source', async () => {
+    describe('security fixes resolved by NuGet', () => {
+        it('refuses a restored package without restore evidence even when a tool with the same name has a fix', async () => {
             advisories['NuGet:Restored.Package@1.0.0'] = [osv('GHSA-rest-rest-rest', 'Restored.Package', upTo('1.0.1'))];
             advisories['NuGet:Restored.Package@1.0.1'] = CLEAN;
             publish('Restored.Package', '1.0.1', isoDaysAgo(1));
@@ -624,6 +705,138 @@ describe('dependency quarantine, security fixes and unchanged pins inside the wi
             assert.match(result.output, /Pinned\.Package@1\.0\.1 \(.*\) published/);
             assert.doesNotMatch(result.output, /security fix:|already pinned/);
             assert.equal(queries.length, asked);
+        });
+
+        const manifest = (version, requires, direct = false) => ({ version, direct, requires });
+        function publishFix(id) {
+            publish(id, '1.0.1', isoDaysAgo(1));
+            advisories[`NuGet:${id}@1.0.0`] = [osv('GHSA-test-test-test', id, upTo('1.0.1'))];
+        }
+
+        it('admits a proven fix and its required minimum dependencies from the base restore', async () => {
+            publishFix('Fix.Restored');
+            publish('Fix.Required', '1.0.1', isoDaysAgo(1));
+            publish('Fix.Nested', '1.0.1', isoDaysAgo(1));
+            const result = await run(repositoryWithRestore(
+                { 'Fix.Restored': manifest('1.0.0', {}, true) },
+                {
+                    'Fix.Restored': manifest('1.0.1', { 'Fix.Required': '1.0.1' }, true),
+                    'Fix.Required': manifest('1.0.1', { 'Fix.Nested': '[1.0.1, 2.0.0)' }),
+                    'Fix.Nested': manifest('1.0.1'),
+                },
+            ));
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /security fix: Fix\.Restored@1\.0\.1 replaces 1\.0\.0/);
+            assert.match(result.output, /required dependency: Fix\.Required@1\.0\.1/);
+            assert.match(result.output, /required dependency: Fix\.Nested@1\.0\.1/);
+        });
+
+        it('blocks unrelated, above-minimum, and advisory-affected dependencies beside a proven fix', async () => {
+            publishFix('Fix.Mixed');
+            for (const id of ['Fresh.Unrelated', 'Fresh.AboveMinimum', 'Fresh.Affected']) publish(id, '1.0.2', isoDaysAgo(1));
+            advisories['NuGet:Fresh.Affected@1.0.2'] = [osv('GHSA-test-test-bad1', 'Fresh.Affected', upTo('1.0.3'))];
+            const result = await run(repositoryWithRestore(
+                { 'Fix.Mixed': manifest('1.0.0', {}, true) },
+                {
+                    'Fix.Mixed': manifest('1.0.1', { 'Fresh.AboveMinimum': '1.0.1', 'Fresh.Affected': '1.0.2' }, true),
+                    'Fresh.Unrelated': manifest('1.0.2'),
+                    'Fresh.AboveMinimum': manifest('1.0.2'),
+                    'Fresh.Affected': manifest('1.0.2'),
+                },
+            ));
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /security fix: Fix\.Mixed@1\.0\.1/);
+            assert.match(result.output, /3 third-party package\(s\) were published less than 7 day/);
+            assert.doesNotMatch(result.output, /required dependency:/);
+        });
+
+        it('fails closed when the advisory service cannot verify a required dependency', async () => {
+            publishFix('Fix.UnavailableCompanion');
+            publish('ErrorEnvelope.Companion', '1.0.1', isoDaysAgo(1));
+            const result = await run(repositoryWithRestore(
+                { 'Fix.UnavailableCompanion': manifest('1.0.0', {}, true) },
+                {
+                    'Fix.UnavailableCompanion': manifest('1.0.1', { 'ErrorEnvelope.Companion': '1.0.1' }, true),
+                    'ErrorEnvelope.Companion': manifest('1.0.1'),
+                },
+            ));
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /ErrorEnvelope\.Companion@1\.0\.1: could not confirm required dependency/);
+        });
+
+        it('does not borrow base evidence from another project in the same directory', async () => {
+            publishFix('Fix.OtherProject');
+            const result = await run(repositoryWithRestore(
+                { 'Fix.OtherProject': manifest('1.0.0', {}, true) },
+                { 'Fix.OtherProject': manifest('1.0.1', {}, true) },
+                { candidateProject: 'NewClient' },
+            ));
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /Fix\.OtherProject@1\.0\.1 .* published/);
+            assert.doesNotMatch(result.output, /security fix:/);
+        });
+
+        it('does not borrow a dependency edge from another target of the same project', async () => {
+            publishFix('Fix.OneTarget');
+            publish('Companion.Shared', '1.0.1', isoDaysAgo(10));
+            publish('Fresh.OtherTarget', '1.0.1', isoDaysAgo(1));
+            const base = {
+                'net8.0': { 'Fix.OneTarget': manifest('1.0.0', {}, true) },
+                'netstandard2.0': { 'Companion.Shared': manifest('1.0.1') },
+            };
+            const candidate = {
+                'net8.0': {
+                    'Fix.OneTarget': manifest('1.0.1', { 'Companion.Shared': '1.0.1' }, true),
+                    'Companion.Shared': manifest('1.0.1'),
+                },
+                'netstandard2.0': {
+                    'Companion.Shared': manifest('1.0.1', { 'Fresh.OtherTarget': '1.0.1' }),
+                    'Fresh.OtherTarget': manifest('1.0.1'),
+                },
+            };
+            const result = await run(repositoryWithRestore(base, candidate, { multiTarget: true }));
+            assert.equal(result.status, 1, result.output);
+            assert.match(result.output, /security fix: Fix\.OneTarget@1\.0\.1/);
+            assert.match(result.output, /Fresh\.OtherTarget@1\.0\.1 .* published/);
+            assert.doesNotMatch(result.output, /required dependency:/);
+        });
+
+        it('combines a fix in one target with minimum dependency evidence in another', async () => {
+            publishFix('Fix.MixedEvidence');
+            publishFix('Fix.SecondTarget');
+            const base = {
+                'net8.0': { 'Fix.MixedEvidence': manifest('1.0.0', {}, true) },
+                'netstandard2.0': { 'Fix.SecondTarget': manifest('1.0.0', {}, true) },
+            };
+            const candidate = {
+                'net8.0': { 'Fix.MixedEvidence': manifest('1.0.1', {}, true) },
+                'netstandard2.0': {
+                    'Fix.SecondTarget': manifest('1.0.1', { 'Fix.MixedEvidence': '1.0.1' }, true),
+                    'Fix.MixedEvidence': manifest('1.0.1'),
+                },
+            };
+            const result = await run(repositoryWithRestore(base, candidate, { multiTarget: true }));
+            assert.equal(result.status, 0, result.output);
+            assert.match(result.output, /security fix: Fix\.MixedEvidence@1\.0\.1/);
+            assert.match(result.output, /required dependency: Fix\.MixedEvidence@1\.0\.1 for Fix\.SecondTarget@1\.0\.1/);
+        });
+
+        it('admits an unchanged direct pin and its retained dependency, but refuses a new transitive resolution', async () => {
+            for (const id of ['Keep.Direct', 'Keep.Required', 'Keep.Unpinned']) publish(id, '1.0.1', isoDaysAgo(1));
+            const base = {
+                'Keep.Direct': manifest('1.0.1', { 'Keep.Required': '1.0.1' }, true),
+                'Keep.Required': manifest('1.0.1'),
+            };
+            const fixture = repositoryWithRestore(base, base);
+            const unchanged = await run(fixture);
+            assert.equal(unchanged.status, 0, unchanged.output);
+            assert.match(unchanged.output, /1 package\(s\) already pinned unchanged/);
+            assert.match(unchanged.output, /required dependency: Keep\.Required@1\.0\.1/);
+
+            const newResolution = { ...base, 'Keep.Unpinned': manifest('1.0.1') };
+            const refused = await run(repositoryWithRestore(newResolution, newResolution));
+            assert.equal(refused.status, 1, refused.output);
+            assert.match(refused.output, /Keep\.Unpinned@1\.0\.1 .* published/);
         });
 
         it('keeps the ordinary window for a tool when a restore used a local folder feed', async () => {

@@ -30,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Manual qualification compares the selected commit with its first parent.
+          fetch-depth: 2
           persist-credentials: false
 
       # Spec and generator integrity. The vendored OpenAPI and gen.mjs are

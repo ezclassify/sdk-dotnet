@@ -23,31 +23,23 @@
  *   source is not a registry; a package it supplies is still dated against
  *   nuget.org by id and version.
  *
- * Restored packages always get the ordinary window. No NuGet lockfile is
- * committed, so there is no record of which packages the base's restore
- * resolved, and a version declared in `Directory.Packages.props` does not show
- * that any project installed it. A restored package inside the window is
- * refused, a transitive one included, with no advisory query.
+ * Young packages are compared with a clean restore of the exact Git base,
+ * using only nuget.org. Each candidate must replace an affected version in
+ * the same project and target framework. An unchanged young version is admitted only when
+ * the base resolved it and directly pinned it through central package
+ * management somewhere in the solution. Re-resolving the same transitive
+ * version twice is insufficient evidence that it was already pinned. A fix
+ * can also admit the minimum versions its restored dependencies require, if
+ * OSV reports no active advisory for them. Dependencies of an unchanged pin
+ * additionally need to have resolved at the same version on the base.
  *
- * The pinned local tool manifests are the one early admission. A tool is judged
- * only against the same manifest file as committed at the base commit: the base
- * evidence is the exact version that manifest pins for the tool's id there, and
- * the candidate is the version the current manifest pins for it. Nothing else
- * stands in for that evidence, and a tool whose id and version are also restored
- * as a package is refused. nuget.org never serves different bytes for an id and
- * version, so an id and version identify an artifact; the base records no
- * checksum. Early admission applies only when every restore graph names no
- * feed but nuget.org, which is the registry the publish times come from and the
- * one OSV's NuGet ecosystem describes; a local folder source keeps the ordinary
- * window. Versions compare by NuGet equality, so a pin of `1.0` and `1.0.0` are
- * one version.
+ * Local tools use the same advisory checks, comparing their current and
+ * committed base manifests. Early admission requires nuget.org to be the only
+ * source for every candidate restore graph. Versions compare by NuGet equality.
  *
- * A tool inside the window that the base manifest already pins at the same
- * version is admitted without a query. Otherwise it is admitted only on
- * affirmative evidence that it is a security fix for the versions it replaces:
- * the versions the base manifest pins for that id which the current manifest no
- * longer pins. All must hold: the candidate and the replaced versions are valid
- * NuGet versions; OSV holds at least one active advisory that names this package
+ * An unchanged pin needs no advisory query. A security exception requires
+ * affirmative evidence that the candidate fixes the versions it replaces.
+ * OSV must hold at least one active advisory that names this package
  * and contains a replaced version (a record without `affected` is completed from
  * `/v1/vulns/{id}` and validated like a query record; withdrawn ones are
  * dropped); for every such advisory, the `fixed` event that closes the interval
@@ -64,15 +56,15 @@
  * does not apply, and one that names it gives no fix evidence. A GIT range beside
  * a SEMVER or ECOSYSTEM range in one entry is skipped. A new tool, an unreadable
  * base, a missing base or an advisory source that cannot answer, or answers a
- * shape other than the documented one, leaves the tool refused. OSV is asked
- * only about tools inside the window. Each admission prints the advisory ids
- * with the fixed version that covers the candidate.
+ * shape other than the documented one, keeps the ordinary window. OSV is asked
+ * only about entries inside the window. Each fix prints its advisory ids and
+ * the versions that close those advisories.
  *
  * With no base ref given, the gate takes its base from the GitHub Actions event
  * file at `GITHUB_EVENT_PATH`: `pull_request.base.sha` for a pull request,
- * `before` for a push (an all-zero sha, a new branch, names no base). That exact
- * commit is compared, never a moving branch tip. When the checkout lacks it, it
- * is fetched alone with `git fetch --no-tags --depth=1 origin <sha>`; a commit
+ * `before` for a push (an all-zero sha, a new branch, names no base). A manual
+ * workflow uses the checked-out commit's first parent. The base is never a
+ * moving branch tip. When the checkout lacks it, fetch tries `git fetch --no-tags --depth=1 origin <sha>`; a commit
  * that still cannot be read is no base. A shallow clone cannot compute a merge
  * base, so a discovered base is compared as itself. A given base ref is
  * compared at its merge base with HEAD; when history cannot produce one there
@@ -103,8 +95,9 @@
  * @module
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, relative, resolve } from 'node:path';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareNuGetVersions, parseNuGetVersion } from './nuget-version.mjs';
 
@@ -162,9 +155,6 @@ const SOLUTION = 'EzClassify.sln';
 
 const DEFAULT_TOOL_MANIFESTS = ['docs/.config/dotnet-tools.json'];
 
-/** The source name of packages the restore graphs resolved; a tool's source is its manifest path. */
-const RESTORE = 'restore';
-
 const USAGE =
     'Usage: check-dependency-age.mjs [--days=N] [--assets=PATH,PATH,...] [--tool-manifest=PATH,PATH,...] [--registration=URL] [--base-ref=REF] [--advisory-api=URL]';
 
@@ -218,18 +208,21 @@ function splitPaths(raw) {
  * The restore graphs to read: the flag or environment list, otherwise one
  * `obj/project.assets.json` per project the solution lists.
  */
-function resolveAssetsPaths(options) {
-    const raw = options.assets ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_ASSETS;
-    if (raw) return splitPaths(raw);
-    const solution = readRequired(resolve(repositoryRoot, SOLUTION));
+function solutionAssetsPaths(root) {
+    const solution = readRequired(resolve(root, SOLUTION));
     const projects = [...solution.matchAll(/^Project\("[^"]*"\)\s*=\s*"[^"]*",\s*"([^"]+\.csproj)"/gm)]
         .map((match) => match[1].replace(/\\/g, '/'));
     if (projects.length === 0) {
         throw new Error(`${SOLUTION} lists no C# projects; cannot find the restore graphs.`);
     }
     return projects.map((project) =>
-        resolve(repositoryRoot, dirname(project), 'obj/project.assets.json'),
+        resolve(root, dirname(project), 'obj/project.assets.json'),
     );
+}
+
+function resolveAssetsPaths(options) {
+    const raw = options.assets ?? process.env.EZCLASSIFY_DEPENDENCY_AGE_ASSETS;
+    return raw ? splitPaths(raw) : solutionAssetsPaths(repositoryRoot);
 }
 
 function resolveToolManifests(options) {
@@ -286,9 +279,11 @@ function displayPath(path) {
  * `id@version` so a package two projects share is checked once and a package
  * resolved at two versions is checked at both.
  */
-function collectRestoredPackages(assetsPaths) {
+function collectRestoredPackages(assetsPaths, root = repositoryRoot) {
     const packages = new Map();
     const refused = [];
+    const targetsByGraph = new Map();
+    const directPins = new Map();
     let projectReferences = 0;
     let publicFeedOnly = true;
     for (const path of assetsPaths) {
@@ -297,12 +292,15 @@ function collectRestoredPackages(assetsPaths) {
         if (!assets.libraries || typeof assets.libraries !== 'object') {
             throw new Error(`${where} has no "libraries" section; is it a project.assets.json?`);
         }
-        for (const source of Object.keys(assets.project?.restore?.sources ?? {})) {
+        const sources = Object.keys(assets.project?.restore?.sources ?? {});
+        if (sources.length === 0) publicFeedOnly = false;
+        for (const source of sources) {
             if (!/^https?:\/\//i.test(source)) {
                 publicFeedOnly = false;
                 continue;
             }
             if (source.replace(/\/+$/, '').toLowerCase() === NUGET_ORG_FEED) continue;
+            publicFeedOnly = false;
             refused.push({
                 entry: { id: source, version: '', where },
                 reason: `${where} was restored with ${source}, a feed this gate cannot date`,
@@ -326,10 +324,68 @@ function collectRestoredPackages(assetsPaths) {
                 });
                 continue;
             }
-            addPackage(packages, { id, version, where, source: RESTORE });
+            addPackage(packages, { id, version, where, source: path });
         }
+        const project = restoreProjectPath(assets.project?.restore?.projectPath, root);
+        targetsByGraph.set(path, { project, targets: collectRestoreTargets(assets, directPins) });
     }
-    return { packages, refused, projectReferences, publicFeedOnly };
+    return { packages, refused, projectReferences, publicFeedOnly, targetsByGraph, directPins };
+}
+
+function restoreProjectPath(path, root) {
+    if (typeof path !== 'string' || !isAbsolute(path) || !path.endsWith('.csproj')) return null;
+    try {
+        const project = relative(realpathSync(root), realpathSync(path));
+        return isAbsolute(project) || project.startsWith(`..${sep}`) ? null : project;
+    } catch {
+        return null;
+    }
+}
+
+function collectRestoreTargets(assets, directPins) {
+    const targets = new Map();
+    for (const [target, libraries] of Object.entries(assets.targets ?? {})) {
+        const versions = new Map();
+        const requirements = new Map();
+        const resolved = new Map();
+        for (const [key, library] of Object.entries(libraries)) {
+            if (library?.type !== 'package' || assets.libraries[key]?.type !== 'package') continue;
+            const [id, version] = key.toLowerCase().split('/');
+            resolved.set(id, { version, library });
+            addVersion(versions, id, version);
+        }
+        for (const [id, { version, library }] of resolved) {
+            const key = `${id}@${version}`;
+            if (!requirements.has(key)) requirements.set(key, new Set());
+            for (const [name, range] of Object.entries(library.dependencies ?? {})) {
+                const dependency = name.toLowerCase();
+                const minimum = minimumVersion(range);
+                const installed = resolved.get(dependency)?.version;
+                if (minimum && installed && sameVersion(minimum, installed)) {
+                    requirements.get(key).add(`${dependency}@${installed}`);
+                }
+            }
+        }
+        const framework = assets.project?.frameworks?.[target.split('/')[0]];
+        for (const [name, dependency] of Object.entries(framework?.dependencies ?? {})) {
+            // A central lower bound is evidence only when NuGet used it in this target.
+            if (dependency?.target !== 'Package' || dependency.versionCentrallyManaged !== true) continue;
+            const minimum = minimumVersion(dependency.version);
+            const installed = resolved.get(name.toLowerCase())?.version;
+            if (minimum && installed && sameVersion(minimum, installed)) {
+                addVersion(directPins, name, installed);
+            }
+        }
+        targets.set(target, { versions, requirements });
+    }
+    return targets;
+}
+
+/** The inclusive lower bound NuGet writes as a version or as a version range. */
+function minimumVersion(range) {
+    if (typeof range !== 'string') return null;
+    const version = /^\[([^,\]]+)(?:,.*[)\]]|\])$/.exec(range)?.[1].trim() ?? range;
+    return parseNuGetVersion(version) === null ? null : version;
 }
 
 /** Add the exact tool versions the tool manifests pin. */
@@ -349,8 +405,18 @@ function collectTools(manifestPaths, packages) {
     return tools;
 }
 
+function addVersion(versions, id, version) {
+    const key = id.toLowerCase();
+    if (!versions.has(key)) versions.set(key, new Set());
+    versions.get(key).add(version.toLowerCase());
+}
+
+function packageKey({ id, version }) {
+    return `${id.toLowerCase()}@${version.toLowerCase()}`;
+}
+
 function addPackage(packages, entry) {
-    const key = `${entry.id.toLowerCase()}@${entry.version.toLowerCase()}`;
+    const key = packageKey(entry);
     const known = packages.get(key);
     if (known === undefined) packages.set(key, { ...entry, sources: new Set([entry.source]) });
     else known.sources.add(entry.source);
@@ -432,6 +498,9 @@ async function fetchAdvisories(advisoryApi, entry, version, deadline, complete) 
             ...(pageToken === undefined ? {} : { page_token: pageToken }),
         });
         if (!isPlainObject(document)) throw malformed('the body is not an object');
+        if (Object.keys(document).some((key) => key !== 'vulns' && key !== 'next_page_token')) {
+            throw malformed('the body contains unrecognized fields');
+        }
         if (document.vulns !== undefined && !Array.isArray(document.vulns)) throw malformed('vulns is not an array');
         for (const vuln of document.vulns ?? []) {
             if (!isPlainObject(vuln) || typeof vuln.id !== 'string' || vuln.id === '') {
@@ -644,6 +713,9 @@ function git(directory, ...args) {
 function discoverBaseCommit(directory) {
     try {
         const eventPath = process.env.GITHUB_EVENT_PATH;
+        if (process.env.GITHUB_EVENT_NAME === 'workflow_dispatch') {
+            return git(directory, 'rev-parse', '--verify', 'HEAD^').trim();
+        }
         if (!eventPath) return null;
         const event = JSON.parse(readFileSync(eventPath, 'utf8'));
         const sha = isPlainObject(event?.pull_request) ? event.pull_request.base?.sha : event?.before;
@@ -676,6 +748,42 @@ function resolveBaseCommit(directory, baseRef) {
     }
 }
 
+/**
+ * Restore the base without running a build or sharing the candidate's package
+ * directory. NuGet Audit is disabled only here because the base is expected to
+ * contain the version under advisory.
+ */
+function restoreBase(commit, expiresAt) {
+    const scratch = mkdtempSync(resolve(tmpdir(), 'ezclassify-nuget-base-'));
+    try {
+        const root = resolve(scratch, 'source');
+        mkdirSync(root);
+        const archive = resolve(scratch, 'base.tar');
+        git(repositoryRoot, 'archive', '--format=tar', `--output=${archive}`, commit);
+        execFileSync('tar', ['-xf', archive, '-C', root], { timeout: REQUEST_TIMEOUT_MS });
+        execFileSync('dotnet', [
+            'restore', SOLUTION, '--source', NUGET_ORG_FEED,
+            '--packages', resolve(scratch, 'packages'), '--no-http-cache', '-p:NuGetAudit=false',
+        ], {
+            cwd: root,
+            timeout: Math.max(1, Math.min(120_000, expiresAt - Date.now())),
+            stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        const base = collectRestoredPackages(solutionAssetsPaths(root), root);
+        if (!base.publicFeedOnly || base.refused.length > 0) return null;
+        return {
+            directPins: base.directPins,
+            targetsByProject: new Map(
+                [...base.targetsByGraph.values()].filter(({ project }) => project).map(({ project, targets }) => [project, targets]),
+            ),
+        };
+    } catch {
+        return null;
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+}
+
 /** A committed file as it was at `commit`, or null. */
 function readBaseFile(filePath, commit) {
     try {
@@ -694,9 +802,7 @@ function parseToolPins(text) {
     try {
         for (const [id, tool] of Object.entries(JSON.parse(text).tools ?? {})) {
             if (typeof tool?.version !== 'string') continue;
-            const key = id.toLowerCase();
-            if (!versions.has(key)) versions.set(key, new Set());
-            versions.get(key).add(tool.version.toLowerCase());
+            addVersion(versions, id, tool.version);
         }
     } catch {
         return null;
@@ -706,8 +812,7 @@ function parseToolPins(text) {
 
 /**
  * Decide whether a package inside the window is a security fix, judged inside
- * one tool manifest and its own base: `view.base` is what that manifest pinned
- * at the base commit and `view.current` what the current manifest pins.
+ * a project's restore graph or a tool manifest at the base and current commits.
  * Returns `{ unchanged: true }` when the base pins that same version,
  * `{ replaced, fixes }` (advisory id to the fixed version that closes the
  * replaced version's interval and covers the candidate) when it is a security
@@ -725,12 +830,19 @@ async function judgeYoungEntry(entry, view, advisoryApi, deadline) {
     const key = entry.id.toLowerCase();
     const candidate = entry.version.toLowerCase();
     const holds = (versions, version) => [...(versions ?? [])].some((held) => sameVersion(held, version));
-    if (holds(view.base?.get(key), candidate)) return { unchanged: true };
-    if (parseNuGetVersion(entry.version) === null || !view.base) return null;
+    if (holds(view.base?.get(key), candidate)) {
+        return !view.directPins || holds(view.directPins.get(key), candidate) ? { unchanged: true } : null;
+    }
+    const candidateVersion = parseNuGetVersion(entry.version);
+    if (candidateVersion === null || !view.base) return null;
     const replaced = [...(view.base.get(key) ?? [])].filter(
         (version) => !sameVersion(version, candidate) && !holds(view.current.get(key), version),
     );
-    if (replaced.length === 0 || replaced.some((version) => parseNuGetVersion(version) === null)) return null;
+    if (replaced.length === 0 || replaced.some((version) => {
+        const oldVersion = parseNuGetVersion(version);
+        return oldVersion === null ||
+            (view.directPins && compareNuGetVersions(oldVersion, candidateVersion) >= 0);
+    })) return null;
     try {
         const fixes = new Map();
         for (const version of replaced) {
@@ -751,6 +863,27 @@ async function judgeYoungEntry(entry, view, advisoryApi, deadline) {
                 `${deadline.aborted ? 'the run passed its time bound' : cause instanceof Error ? cause.message : String(cause)}`,
         };
     }
+}
+
+/**
+ * Find the exact minimum dependency versions required by an admitted package.
+ * For a pin already on the base, follow only versions also resolved on the base.
+ */
+function requiredPackages(root, requirements, base) {
+    const required = new Set();
+    const visit = [root];
+    for (const parent of visit) {
+        for (const key of requirements.get(parent) ?? []) {
+            if (key === root || required.has(key)) continue;
+            if (base) {
+                const [id, version] = key.split('@');
+                if (![...(base.get(id) ?? [])].some((old) => sameVersion(old, version))) continue;
+            }
+            required.add(key);
+            visit.push(key);
+        }
+    }
+    return required;
 }
 
 /**
@@ -785,6 +918,15 @@ function label(entry) {
     return entry.version ? `${entry.id}@${entry.version}` : entry.id;
 }
 
+function reportSecurityFix(entry, verdicts) {
+    const fixes = new Map(verdicts.flatMap((verdict) => [...(verdict?.fixes ?? [])]));
+    const replaced = [...new Set(verdicts.flatMap((verdict) => verdict?.replaced ?? []))];
+    console.log(
+        `Dependency quarantine security fix: ${label(entry)} replaces ${replaced.join(', ')}; ` +
+            `${[...fixes].map(([id, fixed]) => `${id} fixed in ${fixed}`).join(', ')}.`,
+    );
+}
+
 async function main() {
     const options = parseArguments(process.argv.slice(2));
     const quarantineDays = resolveQuarantineDays(options);
@@ -807,11 +949,13 @@ async function main() {
     const young = [];
     let securityFixes = 0;
     let alreadyPinned = 0;
+    let requiredDependencies = 0;
 
     if (quarantineDays === 0) {
         console.log(`Dependency quarantine window is 0 days; nothing to check (${summary}).`);
     } else {
         const overall = new AbortController();
+        const expiresAt = Date.now() + overallTimeoutMs;
         const timer = setTimeout(
             () => overall.abort(new Error('overall time limit reached')),
             overallTimeoutMs,
@@ -830,8 +974,6 @@ async function main() {
                 return { entry, reason };
             }
         });
-        clearTimeout(timer);
-
         const cutoff = Date.now() - quarantineDays * MILLISECONDS_PER_DAY;
         for (const result of results) {
             if (result.reason !== undefined) {
@@ -855,16 +997,36 @@ async function main() {
         }
 
         if (young.length > 0) {
-            // A tool is judged against its own manifest at the base commit.
-            // Restored packages have no base evidence and keep the window.
-            const sources = new Map();
-            const viewOf = (source) => {
-                if (!sources.has(source)) {
+            const toolViews = new Map();
+            let baseRestore;
+            const viewsOf = (source, entry) => {
+                const restoreGraph = restored.targetsByGraph.get(source);
+                if (restoreGraph) {
+                    if (baseRestore === undefined) {
+                        const commit = resolveBaseCommit(repositoryRoot, baseRef);
+                        baseRestore = commit && restoreBase(commit, expiresAt);
+                        if (!baseRestore) {
+                            console.error('Dependency quarantine: the base restore is unavailable; young restored packages keep the window.');
+                        }
+                    }
+                    const baseTargets = baseRestore?.targetsByProject.get(restoreGraph.project);
+                    const views = [];
+                    for (const [name, target] of restoreGraph.targets) {
+                        if (!target.requirements.has(packageKey(entry))) continue;
+                        views.push({
+                            target,
+                            current: target.versions,
+                            base: baseTargets?.get(name)?.versions,
+                            directPins: baseRestore?.directPins ?? new Map(),
+                        });
+                    }
+                    return views.length > 0 ? views : [{}];
+                }
+
+                if (!toolViews.has(source)) {
                     const current = new Map();
                     for (const { id, version, sources: held } of packages) {
-                        if (!held.has(source)) continue;
-                        if (!current.has(id.toLowerCase())) current.set(id.toLowerCase(), new Set());
-                        current.get(id.toLowerCase()).add(version.toLowerCase());
+                        if (held.has(source)) addVersion(current, id, version);
                     }
                     const commit = resolveBaseCommit(dirname(source), baseRef);
                     const text = commit === null ? null : readBaseFile(source, commit);
@@ -874,38 +1036,75 @@ async function main() {
                             'Dependency quarantine: the base could not be read, so no security fix or unchanged version is admitted.',
                         );
                     }
-                    sources.set(source, { current, base });
+                    toolViews.set(source, { current, base });
                 }
-                return sources.get(source);
+                return [toolViews.get(source)];
             };
+            const requiredByTarget = new Map();
+            const pending = [];
             for (const violation of young) {
                 const { entry } = violation;
-                if (entry.sources.has(RESTORE) || !restored.publicFeedOnly) {
+                if (!restored.publicFeedOnly) {
                     violations.push(violation);
                     continue;
                 }
-                const verdicts = [];
-                for (const source of entry.sources) {
-                    verdicts.push(await judgeYoungEntry(entry, viewOf(source), advisoryApi, overall.signal));
+                const views = [...entry.sources].flatMap((source) => viewsOf(source, entry));
+                const verdicts = new Map();
+                const haveBase = views.every((view) => view.base);
+                for (const view of views) {
+                    verdicts.set(view, haveBase ? await judgeYoungEntry(entry, view, advisoryApi, overall.signal) : null);
                 }
-                const unreadable = verdicts.find((verdict) => verdict?.reason !== undefined);
-                if (unreadable !== undefined) {
-                    unknown.push({ entry, reason: unreadable.reason });
-                } else if (verdicts.includes(null)) {
-                    violations.push(violation);
-                } else if (verdicts.every((verdict) => verdict.unchanged)) {
+                const key = packageKey(entry);
+                for (const [{ target, base }, verdict] of verdicts) {
+                    if (!target || !verdict || verdict.reason !== undefined) continue;
+                    if (!requiredByTarget.has(target)) requiredByTarget.set(target, new Map());
+                    const required = requiredByTarget.get(target);
+                    for (const dependency of requiredPackages(key, target.requirements, verdict.unchanged ? base : undefined)) {
+                        required.set(dependency, label(entry));
+                    }
+                }
+                const values = [...verdicts.values()];
+                if (values.some((verdict) => verdict === null || verdict.reason !== undefined)) {
+                    pending.push({ violation, verdicts });
+                    continue;
+                }
+                if (values.every((verdict) => verdict.unchanged)) {
                     alreadyPinned += 1;
                 } else {
                     securityFixes += 1;
-                    const fixes = new Map(verdicts.flatMap((verdict) => [...(verdict.fixes ?? [])]));
-                    const replaced = [...new Set(verdicts.flatMap((verdict) => verdict.replaced ?? []))];
-                    console.log(
-                        `Dependency quarantine security fix: ${label(entry)} replaces ${replaced.join(', ')}; ` +
-                            `${[...fixes].map(([id, fixed]) => `${id} fixed in ${fixed}`).join(', ')}.`,
-                    );
+                    reportSecurityFix(entry, values);
                 }
             }
+            for (const { violation, verdicts } of pending) {
+                const { entry } = violation;
+                const values = [...verdicts.values()];
+                const parents = [...verdicts]
+                    .filter(([, verdict]) => verdict === null || verdict.reason !== undefined)
+                    .map(([{ target }]) => requiredByTarget.get(target)?.get(packageKey(entry)));
+                if (parents.every(Boolean)) {
+                    try {
+                        const advisories = await fetchAdvisories(advisoryApi, entry, entry.version, overall.signal, false);
+                        if (advisories.length === 0) {
+                            if (values.some((verdict) => verdict?.fixes)) {
+                                securityFixes += 1;
+                                reportSecurityFix(entry, values);
+                            } else {
+                                requiredDependencies += 1;
+                            }
+                            console.log(`Dependency quarantine required dependency: ${label(entry)} for ${[...new Set(parents)].join(', ')}.`);
+                            continue;
+                        }
+                    } catch (cause) {
+                        unknown.push({ entry, reason: `could not confirm required dependency is clear: ${cause.message}` });
+                        continue;
+                    }
+                }
+                const unreadable = values.find((verdict) => verdict?.reason !== undefined);
+                if (unreadable) unknown.push({ entry, reason: unreadable.reason });
+                else violations.push(violation);
+            }
         }
+        clearTimeout(timer);
     }
 
     if (unknown.length > 0) {
@@ -936,8 +1135,8 @@ async function main() {
 
     console.log(
         `Dependency quarantine passed: ${summary}. ` +
-            (securityFixes > 0 || alreadyPinned > 0
-                ? `Admitted ${securityFixes} security fix(es) and ${alreadyPinned} package(s) already pinned unchanged on the base; every other checked package is older than ${quarantineDays} day(s).`
+            (securityFixes > 0 || alreadyPinned > 0 || requiredDependencies > 0
+                ? `Admitted ${securityFixes} security fix(es) and ${alreadyPinned} package(s) already pinned unchanged on the base${requiredDependencies ? `, plus ${requiredDependencies} required dependencies` : ''}; every other checked package is older than ${quarantineDays} day(s).`
                 : `Every checked package is older than ${quarantineDays} day(s).`),
     );
 }

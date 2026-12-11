@@ -17,10 +17,8 @@ updates:
     patterns: ['*']
     multi-ecosystem-group: routine
     cooldown:
-      # CI refuses any third-party package published inside a seven-day
-      # window (scripts/check-dependency-age.mjs). Without a matching cooldown
-      # here, Dependabot proposes a release the moment it lands and the pull
-      # request fails its own quarantine gate.
+      # Match the CI quarantine for routine updates. Security updates use
+      # GitHub's advisory-driven process and CI checks their fix evidence.
       default-days: 7
     labels: [dependencies]
     ignore:
