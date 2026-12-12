@@ -76,8 +76,10 @@ the transport.
   declaration owners, generated-path drift, and inline package versions.
 - `make check-generated` verifies both committed outputs against the pinned
   generator, OpenAPI, and JSON Schemas.
-- `make check-dependency-age` refuses, right after restore, any third-party
-  package or pinned tool nuget.org published less than seven days ago.
+- `make check-dependency-age` applies a seven-day quarantine after restore.
+  Verified security fixes and the exact minimum dependency versions they
+  require can clear it early. The check uses the base commit's restore graph
+  for packages and the committed tool manifest for tools.
 - `dotnet format EzClassify.sln --verify-no-changes --no-restore`
 - `dotnet build EzClassify.sln --no-restore --configuration Release`
 - `dotnet test EzClassify.sln --no-build --configuration Release --filter "Category!=Live"`

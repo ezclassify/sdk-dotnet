@@ -28,8 +28,8 @@ check-generated:
 check-architecture:
 	node scripts/check-architecture.mjs
 
-# Refuses a third-party package or pinned tool published inside the seven-day
-# quarantine window. Reads the restore graph, so restore first.
+# Applies the seven-day quarantine and verifies early admissions against the
+# base commit. Reads the restore graph, so restore first.
 check-dependency-age:
 	node --test scripts/*.test.mjs
 	node scripts/check-dependency-age.mjs
