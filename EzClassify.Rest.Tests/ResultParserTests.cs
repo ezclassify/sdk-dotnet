@@ -80,6 +80,26 @@ public class ResultParserTests
     }
 
     [Fact]
+    public void ParseAggregateResult_PreservesIntersectionBeforeFallback()
+    {
+        var result = ResultParser.ParseAggregateResult("""
+            {
+              "valid":true, "rendered":"LOCAL", "assertions":[], "errors":[], "warnings":[],
+              "appliedFixes":[], "proposedFixes":[], "notices":[],
+              "explanations":[{"operation":"intersect", "category":"release",
+                "reason":"No common recipients.", "intersection":[], "fallbackApplied":"LOCAL",
+                "pipelineId":"distribution", "step":2}]
+            }
+            """);
+        var decision = Assert.Single(result.Explanations!);
+        Assert.Empty(decision.Intersection!);
+        Assert.Equal("LOCAL", decision.FallbackApplied);
+        Assert.Equal("No common recipients.", decision.Reason);
+        Assert.Equal("distribution", decision.PipelineId);
+        Assert.Equal(2, decision.Step);
+    }
+
+    [Fact]
     public void ParseAggregateResult_ValidJson_ReturnsExpected()
     {
         const string json = """

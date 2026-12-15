@@ -266,6 +266,25 @@ public class ContextResultParserTests
     }
 
     [Fact]
+    public void ParseDocumentAuditEnvelope_PreservesRequiredCategoriesAndSurfaceSpans()
+    {
+        var result = ContextResultParser.ParseContextDocumentAuditResult("""
+          {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
+           "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":0,"evidenceSpans":0,"guideUnits":0,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0}},
+           "result":{"whole":"HIGH\nOwner A","wholes":[{"marking":"HIGH","start":0,"end":4,"offsetEncoding":"utf-8-bytes",
+             "surfaces":[{"surface":"record","marking":"Owner A","start":15,"end":22,"offsetEncoding":"utf-8-bytes"}]}],
+             "wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],
+             "overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:doc","guideAssessment":null,
+             "markingRequirements":{"whole":true,"part":false,"wholeCategories":["owner"]},"limitations":[]}}
+          """).Result;
+        Assert.Equal("owner", Assert.Single(result.MarkingRequirements.WholeCategories!));
+        var surface = Assert.Single(Assert.Single(result.Wholes).Surfaces!);
+        Assert.Equal("record", surface.Surface);
+        Assert.Equal(15, surface.Start);
+        Assert.Equal(22, surface.End);
+    }
+
+    [Fact]
     public void ParseDocumentAuditEnvelope_PreservesProjectionAndOmittedText()
     {
         var result = ContextResultParser.ParseContextDocumentAuditResult("""

@@ -47,6 +47,7 @@ internal static class ContextResultParser
             excessLabels: JsonRead.StrictStringList(el, "excessLabels"),
             rendered: JsonRead.RequiredString(el, "rendered"))
         {
+            Explanations = ResultParser.ReadExplanations(el),
             // Sent only when a rollup refused; absent stays null.
             Refusals = JsonRead.TolerantOptionalList(el, "refusals", ResultParser.ReadValidationError),
         };
@@ -312,7 +313,15 @@ internal static class ContextResultParser
                 marking: JsonRead.RequiredString(w, "marking"),
                 start: JsonRead.RequiredInt(w, "start"),
                 end: JsonRead.RequiredInt(w, "end"),
-                offsetEncoding: JsonRead.RequiredString(w, "offsetEncoding")));
+                offsetEncoding: JsonRead.RequiredString(w, "offsetEncoding"))
+            {
+                Surfaces = JsonRead.TolerantOptionalList(w, "surfaces", s => new DocumentWholeSurface(
+                    surface: JsonRead.RequiredString(s, "surface"),
+                    marking: JsonRead.RequiredString(s, "marking"),
+                    start: JsonRead.RequiredInt(s, "start"),
+                    end: JsonRead.RequiredInt(s, "end"),
+                    offsetEncoding: JsonRead.RequiredString(s, "offsetEncoding"))),
+            });
 
         var parts = new List<AuditPart>();
         foreach (var p in RequiredArray(root, "parts"))
@@ -1158,6 +1167,7 @@ internal static class ContextResultParser
         overriddenRules: JsonRead.RequiredList(el, "overriddenRules", ReadRuleReference),
         supportIds: JsonRead.StrictStringList(el, "supportIds"))
     {
+        Explanations = ResultParser.ReadExplanations(el),
         Detail = el.TryGetProperty("detail", out var detail) && detail.ValueKind != JsonValueKind.Null
             ? new GuideCompiledDetail(
                 evaluation: ResultParser.ReadEvaluationResult(JsonRead.RequiredProperty(detail, "evaluation")),
@@ -1234,7 +1244,10 @@ internal static class ContextResultParser
     private static DocumentMarkingRequirements ReadDocumentMarkingRequirements(JsonElement el)
     {
         JsonRead.RequireObject(el, "document marking requirements");
-        return new DocumentMarkingRequirements(whole: JsonRead.RequiredBool(el, "whole"), part: JsonRead.RequiredBool(el, "part"));
+        return new DocumentMarkingRequirements(whole: JsonRead.RequiredBool(el, "whole"), part: JsonRead.RequiredBool(el, "part"))
+        {
+            WholeCategories = JsonRead.StrictOptionalStringList(el, "wholeCategories"),
+        };
     }
 
     private static ContentEvidenceSpan ParseContentEvidenceSpanElement(JsonElement el) => new(
