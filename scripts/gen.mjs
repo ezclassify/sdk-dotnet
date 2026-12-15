@@ -86,7 +86,7 @@ const OPAQUE = new Set([
  */
 const GENERATED = new Set([
   'Assertion', 'ValidationError', 'Warning', 'Suggestion', 'SuggestResult',
-  'ConceptColor', 'ValidateResult', 'ProcessResult', 'AggregateResult',
+  'AggregateExplanation', 'ConceptColor', 'ValidateResult', 'ProcessResult', 'AggregateResult',
   'DiffResult', 'ScanMatch', 'ScanLimits', 'UnreadMark',
   'GuideScanSpan', 'GuideRule', 'GuideScanResult', 'EvaluationResult',
   'AccessRuleResult', 'AccessDecision', 'ConceptModernization', 'InputSpan',
@@ -382,6 +382,12 @@ const TARGETS = [
     file: 'suggest-result.schema.json',
     className: 'SuggestResult',
     summary: 'What suggest answers: the concepts a picker may offer, and nothing about the marking itself.',
+  },
+  {
+    file: 'process-result.schema.json',
+    def: 'AggregateExplanation',
+    className: 'AggregateExplanation',
+    summary: 'One rollup decision, including the reason and any fallback the scheme applied.',
   },
   {
     file: 'process-result.schema.json',
