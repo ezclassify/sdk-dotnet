@@ -1,4 +1,4 @@
-// Code generated from json-schemas@d7d01ea66cd9f70bb6a77801629954842586b23cb93c51cc9651c73fadfe9f79 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
+// Code generated from json-schemas@8bbd8b098162a3cb48f6204646372616f428022da9805a702965ae09e5e7ff6b by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -393,6 +393,9 @@ public sealed record ValidateResult
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
 
+    /// <summary>How the supplied <c>parts</c> combined for comparison with the whole. Omitted when the engine made no rollup decisions for those parts.</summary>
+    public IReadOnlyList<JsonElement>? Explanations { get; set; }
+
     /// <summary>What recognition made of the text: how far it got, what it read the text as, and what it could not account for.</summary>
     public RecognitionResult? Recognition { get; set; }
 }
@@ -463,6 +466,9 @@ public sealed record ProcessResult
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
 
+    /// <summary>How the supplied <c>parts</c> combined for comparison with the whole. Omitted when the engine made no rollup decisions for those parts.</summary>
+    public IReadOnlyList<JsonElement>? Explanations { get; set; }
+
     /// <summary>What recognition made of the text, with the corrections that turn it into canonical text. Present exactly when there was text to recognize.</summary>
     public RecognitionWithCorrections? Recognition { get; set; }
 
@@ -520,6 +526,9 @@ public sealed record AggregateResult
 
     /// <summary>Portable scheme-derived display color for the final post-rollup marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
+
+    /// <summary>Decisions that produced the combined marking, in execution order.</summary>
+    public IReadOnlyList<JsonElement>? Explanations { get; set; }
 }
 
 /// <summary>Comparison of two assertion sets: added, removed, and common assertions.</summary>
@@ -793,6 +802,9 @@ public sealed record EvaluationResult
 
     /// <summary>Aggregated output keyed by target scheme id. Present when guide evaluation routed through more than one target scheme.</summary>
     public IReadOnlyDictionary<string, string>? AggregatedMarkings { get; set; }
+
+    /// <summary>Decisions that combined the contributing rules' markings, in execution order within each target scheme. In a compiled result, the decisions appear on the compiled result itself.</summary>
+    public IReadOnlyList<JsonElement>? Explanations { get; set; }
 
     /// <summary>The id of the guide evaluated. Absent when the result combines several guides.</summary>
     public string? GuideId { get; set; }
