@@ -912,9 +912,46 @@ public sealed record UnmarkedSpan
     public string? Text { get; set; }
 }
 
+/// <summary>An attached surface of a whole marking, with its byte span.</summary>
+public sealed record DocumentWholeSurface
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="surface">Scheme surface id.</param>
+    /// <param name="marking">The surface text as the document writes it.</param>
+    /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
+    /// <param name="end">Zero-based exclusive UTF-8 byte offset.</param>
+    /// <param name="offsetEncoding">Frozen byte-offset encoding.</param>
+    public DocumentWholeSurface(string surface, string marking, int start, int end, string offsetEncoding)
+    {
+        Surface = surface ?? throw new ArgumentNullException(nameof(surface));
+        Marking = marking ?? throw new ArgumentNullException(nameof(marking));
+        Start = start;
+        End = end;
+        OffsetEncoding = offsetEncoding ?? throw new ArgumentNullException(nameof(offsetEncoding));
+    }
+
+    /// <summary>The surface text as the document writes it.</summary>
+    public string Marking { get; }
+
+    /// <summary>Scheme surface id.</summary>
+    public string Surface { get; }
+
+    /// <summary>Zero-based inclusive UTF-8 byte offset.</summary>
+    public int Start { get; }
+
+    /// <summary>Zero-based exclusive UTF-8 byte offset.</summary>
+    public int End { get; }
+
+    /// <summary>Frozen byte-offset encoding.</summary>
+    public string OffsetEncoding { get; }
+}
+
 /// <summary>A document-wide marking detected during an audit, with its byte span.</summary>
 public sealed record AuditWhole
 {
+    /// <summary>Separate surfaces belonging to this whole, with their own original spans.</summary>
+    public IReadOnlyList<DocumentWholeSurface>? Surfaces { get; set; }
+
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="marking">The whole marking as the document writes it.</param>
     /// <param name="start">Zero-based inclusive UTF-8 byte offset.</param>
@@ -986,6 +1023,9 @@ public sealed record AuditPart
 /// <summary>Whether the loaded scheme requires this document to carry a whole marking and part markings.</summary>
 public sealed record DocumentMarkingRequirements
 {
+    /// <summary>Category ids required by matching conditions on the whole marking.</summary>
+    public IReadOnlyList<string>? WholeCategories { get; set; }
+
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="whole">Whether an authored document-wide marking is required.</param>
     /// <param name="part">Whether authored part markings are required for document text.</param>

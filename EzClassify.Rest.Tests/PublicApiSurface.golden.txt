@@ -204,6 +204,7 @@ struct EzClassify.AuditVerdict : System.IEquatable<EzClassify.AuditVerdict>
 
 class sealed EzClassify.AuditWhole : System.IEquatable<EzClassify.AuditWhole>
   ctor public .ctor(System.String marking, System.Int32 start, System.Int32 end, System.String offsetEncoding)
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.DocumentWholeSurface> Surfaces { get; set; }
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
   property public System.String Marking { get; }
@@ -623,6 +624,7 @@ class sealed EzClassify.DocumentMarkingRequirements : System.IEquatable<EzClassi
   ctor public .ctor(System.Boolean whole, System.Boolean part)
   property public System.Boolean Part { get; }
   property public System.Boolean Whole { get; }
+  property public System.Collections.Generic.IReadOnlyList<System.String> WholeCategories { get; set; }
 
 class sealed EzClassify.DocumentPassage : System.IEquatable<EzClassify.DocumentPassage>
   ctor public .ctor(System.Int32 start, System.Int32 end, System.String offsetEncoding)
@@ -659,6 +661,14 @@ class sealed EzClassify.DocumentResponseProjection : System.IEquatable<EzClassif
   property public EzClassify.DocumentResponseProfile Profile { get; }
   property public System.Boolean DetailsComplete { get; }
   property public System.Collections.Generic.IReadOnlyList<System.String> OmittedFields { get; }
+
+class sealed EzClassify.DocumentWholeSurface : System.IEquatable<EzClassify.DocumentWholeSurface>
+  ctor public .ctor(System.String surface, System.String marking, System.Int32 start, System.Int32 end, System.String offsetEncoding)
+  property public System.Int32 End { get; }
+  property public System.Int32 Start { get; }
+  property public System.String Marking { get; }
+  property public System.String OffsetEncoding { get; }
+  property public System.String Surface { get; }
 
 class sealed EzClassify.EachAffix : System.IEquatable<EzClassify.EachAffix>
   ctor public .ctor()
