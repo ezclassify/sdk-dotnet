@@ -265,6 +265,9 @@ public sealed record TraceValidationIssue
 /// </summary>
 public sealed record ExplanationTrace
 {
+    /// <summary>Rollup decisions in execution order, when the engine combined markings.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
+
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="input">The marking text the explanation was asked for, as given.</param>
     /// <param name="schemeId">The id of the scheme the marking was read against.</param>
@@ -384,6 +387,9 @@ public sealed record GuideRuleSelection
 /// </summary>
 public sealed record CoverageReport
 {
+    /// <summary>Rollup decisions in execution order, when the engine combined markings.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
+
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="covered">True when nothing is missing, nothing is in excess, and no rollup refused.</param>
     /// <param name="missing">Concepts the children need that the parent does not carry.</param>

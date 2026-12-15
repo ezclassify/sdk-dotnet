@@ -1,4 +1,4 @@
-// Code generated from json-schemas@d7d01ea66cd9f70bb6a77801629954842586b23cb93c51cc9651c73fadfe9f79 by gen.mjs@85b6cae46c38593ca941f097373d280fd057d0ee0106b5c1b117c1b49e46bd58. DO NOT EDIT.
+// Code generated from json-schemas@8bbd8b098162a3cb48f6204646372616f428022da9805a702965ae09e5e7ff6b by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -199,6 +199,51 @@ public sealed record SuggestResult
     public IReadOnlyList<Warning> Warnings { get; }
 }
 
+/// <summary>One rollup decision, including the reason and any fallback the scheme applied.</summary>
+public sealed record AggregateExplanation
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="category">Id of the category the decision concerns.</param>
+    /// <param name="operation">The rollup operator or pipeline action that made the decision.</param>
+    /// <param name="reason">Why the operation produced this outcome for the contributing markings.</param>
+    public AggregateExplanation(string category, string operation, string reason)
+    {
+        Category = category ?? throw new ArgumentNullException(nameof(category));
+        Operation = operation ?? throw new ArgumentNullException(nameof(operation));
+        Reason = reason ?? throw new ArgumentNullException(nameof(reason));
+    }
+
+    /// <summary>Id of the category the decision concerns.</summary>
+    public string Category { get; }
+
+    /// <summary>The rollup operator or pipeline action that made the decision.</summary>
+    public string Operation { get; }
+
+    /// <summary>Why the operation produced this outcome for the contributing markings.</summary>
+    public string Reason { get; }
+
+    /// <summary>Category ids considered together by a cross-category operation.</summary>
+    public IReadOnlyList<string>? Categories { get; set; }
+
+    /// <summary>Concept ids selected or affected by the operation.</summary>
+    public IReadOnlyList<string>? Concepts { get; set; }
+
+    /// <summary>Id of the concept the scheme substituted for the intersection.</summary>
+    public string? FallbackApplied { get; set; }
+
+    /// <summary>Concept ids common to the contributors before any fallback. An empty array means they shared no concept in the intersection.</summary>
+    public IReadOnlyList<string>? Intersection { get; set; }
+
+    /// <summary>Id of the rollup pipeline that made this decision.</summary>
+    public string? PipelineId { get; set; }
+
+    /// <summary>Target scheme id when the evaluation combines results from several schemes.</summary>
+    public string? SchemeId { get; set; }
+
+    /// <summary>One-based position of the step within its pipeline.</summary>
+    public int? Step { get; set; }
+}
+
 /// <summary>Portable scheme-default background and text colors for a resolved marking.</summary>
 public sealed record ConceptColor
 {
@@ -393,6 +438,9 @@ public sealed record ValidateResult
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
 
+    /// <summary>How the supplied <c>parts</c> combined for comparison with the whole. Omitted when the engine made no rollup decisions for those parts.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
+
     /// <summary>What recognition made of the text: how far it got, what it read the text as, and what it could not account for.</summary>
     public RecognitionResult? Recognition { get; set; }
 }
@@ -463,6 +511,9 @@ public sealed record ProcessResult
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
 
+    /// <summary>How the supplied <c>parts</c> combined for comparison with the whole. Omitted when the engine made no rollup decisions for those parts.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
+
     /// <summary>What recognition made of the text, with the corrections that turn it into canonical text. Present exactly when there was text to recognize.</summary>
     public RecognitionWithCorrections? Recognition { get; set; }
 
@@ -520,6 +571,9 @@ public sealed record AggregateResult
 
     /// <summary>Portable scheme-derived display color for the final post-rollup marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
+
+    /// <summary>Decisions that produced the combined marking, in execution order.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
 }
 
 /// <summary>Comparison of two assertion sets: added, removed, and common assertions.</summary>
@@ -793,6 +847,9 @@ public sealed record EvaluationResult
 
     /// <summary>Aggregated output keyed by target scheme id. Present when guide evaluation routed through more than one target scheme.</summary>
     public IReadOnlyDictionary<string, string>? AggregatedMarkings { get; set; }
+
+    /// <summary>Decisions that combined the contributing rules' markings, in execution order within each target scheme. In a compiled result, the decisions appear on the compiled result itself.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
 
     /// <summary>The id of the guide evaluated. Absent when the result combines several guides.</summary>
     public string? GuideId { get; set; }

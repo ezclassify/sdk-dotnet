@@ -202,7 +202,28 @@ internal static class ResultParser
         repairs: JsonRead.RequiredList(el, "repairs", ReadTraceRepair),
         inferences: JsonRead.RequiredList(el, "inferences", ReadTraceInference),
         validationErrors: JsonRead.RequiredList(el, "validationErrors", ReadTraceValidationIssue),
-        finalAssertions: JsonRead.RequiredList(el, "finalAssertions", ReadAssertion));
+        finalAssertions: JsonRead.RequiredList(el, "finalAssertions", ReadAssertion))
+    {
+        Explanations = ReadExplanations(el),
+    };
+
+    internal static IReadOnlyList<AggregateExplanation>? ReadExplanations(JsonElement root) =>
+        JsonRead.TolerantOptionalList(root, "explanations", ReadExplanation);
+
+    private static AggregateExplanation ReadExplanation(JsonElement el) => new(
+        category: JsonRead.RequiredString(el, "category"),
+        operation: JsonRead.RequiredString(el, "operation"),
+        reason: JsonRead.RequiredString(el, "reason"))
+    {
+        Categories = JsonRead.StrictOptionalStringList(el, "categories"),
+        Concepts = JsonRead.StrictOptionalStringList(el, "concepts"),
+        FallbackApplied = JsonRead.OptionalString(el, "fallbackApplied"),
+        Intersection = JsonRead.StrictOptionalStringList(el, "intersection"),
+        PipelineId = JsonRead.OptionalString(el, "pipelineId"),
+        SchemeId = JsonRead.OptionalString(el, "schemeId"),
+        Step = el.TryGetProperty("step", out var step) && step.ValueKind != JsonValueKind.Null
+            ? JsonRead.RequiredInt(el, "step") : null,
+    };
 
     /// <summary>
     /// Parse a guide breakdown entry from a JSON element. <c>outcome</c> stays
@@ -259,6 +280,7 @@ internal static class ResultParser
             valid: JsonRead.RequiredBool(root, "valid"),
             warnings: JsonRead.RequiredList(root, "warnings", ReadWarning))
         {
+            Explanations = ReadExplanations(root),
             DisplayColor = OptionalDisplayColor(root),
             Recognition = Present(root, "recognition")
                 ? ParseRecognitionResult(root.GetProperty("recognition"))
@@ -292,6 +314,7 @@ internal static class ResultParser
             valid: JsonRead.RequiredBool(root, "valid"),
             warnings: JsonRead.RequiredList(root, "warnings", ReadWarning))
         {
+            Explanations = ReadExplanations(root),
             DisplayColor = OptionalDisplayColor(root),
             Recognition = Present(root, "recognition")
                 ? ParseRecognitionWithCorrections(root.GetProperty("recognition"))
@@ -474,6 +497,7 @@ internal static class ResultParser
             valid: JsonRead.RequiredBool(root, "valid"),
             warnings: JsonRead.RequiredList(root, "warnings", ReadWarning))
         {
+            Explanations = ReadExplanations(root),
             DisplayColor = OptionalDisplayColor(root),
         };
     }
@@ -635,6 +659,7 @@ internal static class ResultParser
         effectiveMarkings: JsonRead.StrictStringList(root, "effectiveMarkings"),
         selectedRules: JsonRead.RequiredList(root, "selectedRules", ReadGuideRule))
     {
+        Explanations = ReadExplanations(root),
         AggregatedMarkings = ContextResultParser.OptionalStringMap(root, "aggregatedMarkings"),
         GuideId = JsonRead.OptionalString(root, "guideId"),
     };

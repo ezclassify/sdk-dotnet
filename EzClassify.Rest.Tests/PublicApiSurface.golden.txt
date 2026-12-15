@@ -86,10 +86,24 @@ class sealed EzClassify.AccessRuleResult : System.IEquatable<EzClassify.AccessRu
   property public System.String Name { get; }
   property public System.String Reason { get; set; }
 
+class sealed EzClassify.AggregateExplanation : System.IEquatable<EzClassify.AggregateExplanation>
+  ctor public .ctor(System.String category, System.String operation, System.String reason)
+  property public System.Collections.Generic.IReadOnlyList<System.String> Categories { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<System.String> Concepts { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<System.String> Intersection { get; set; }
+  property public System.Int32? Step { get; set; }
+  property public System.String Category { get; }
+  property public System.String FallbackApplied { get; set; }
+  property public System.String Operation { get; }
+  property public System.String PipelineId { get; set; }
+  property public System.String Reason { get; }
+  property public System.String SchemeId { get; set; }
+
 class sealed EzClassify.AggregateResult : System.IEquatable<EzClassify.AggregateResult>
   ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.Change> appliedFixes, System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> assertions, System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> errors, System.Collections.Generic.IReadOnlyList<EzClassify.Notice> notices, System.Collections.Generic.IReadOnlyList<EzClassify.Fix> proposedFixes, System.String rendered, System.Boolean valid, System.Collections.Generic.IReadOnlyList<EzClassify.Warning> warnings)
   property public EzClassify.ConceptColor DisplayColor { get; set; }
   property public System.Boolean Valid { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Assertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Change> AppliedFixes { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; }
@@ -537,6 +551,7 @@ class sealed EzClassify.ContextSchemes
 class sealed EzClassify.CoverageReport : System.IEquatable<EzClassify.CoverageReport>
   ctor public .ctor(System.Boolean covered, System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> missing, System.Collections.Generic.IReadOnlyList<System.String> missingLabels, System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> excess, System.Collections.Generic.IReadOnlyList<System.String> excessLabels, System.String rendered)
   property public System.Boolean Covered { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Excess { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Missing { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> Refusals { get; set; }
@@ -653,6 +668,7 @@ class sealed EzClassify.EachAffix : System.IEquatable<EzClassify.EachAffix>
 class sealed EzClassify.EvaluationResult : System.IEquatable<EzClassify.EvaluationResult>
   ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.GuideRule> activeComputedRules, System.String aggregatedMarking, System.Collections.Generic.IReadOnlyList<EzClassify.GuideBreakdownEntry> breakdown, System.Collections.Generic.IReadOnlyList<EzClassify.GuideBreakdownEntry> contributingBreakdown, System.Collections.Generic.IReadOnlyList<System.String> effectiveMarkings, System.Collections.Generic.IReadOnlyList<EzClassify.GuideRule> selectedRules)
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> AggregatedMarkings { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideBreakdownEntry> Breakdown { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideBreakdownEntry> ContributingBreakdown { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideRule> ActiveComputedRules { get; }
@@ -663,6 +679,7 @@ class sealed EzClassify.EvaluationResult : System.IEquatable<EzClassify.Evaluati
 
 class sealed EzClassify.ExplanationTrace : System.IEquatable<EzClassify.ExplanationTrace>
   ctor public .ctor(System.String input, System.String schemeId, System.String rendered, System.Collections.Generic.IReadOnlyList<EzClassify.TraceEntry> entries, System.Collections.Generic.IReadOnlyList<EzClassify.TraceRepair> repairs, System.Collections.Generic.IReadOnlyList<EzClassify.TraceInference> inferences, System.Collections.Generic.IReadOnlyList<EzClassify.TraceValidationIssue> validationErrors, System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> finalAssertions)
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> FinalAssertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.TraceEntry> Entries { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.TraceInference> Inferences { get; }
@@ -852,6 +869,7 @@ class sealed EzClassify.GuideCompiledResult : System.IEquatable<EzClassify.Guide
   ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> assertions, System.String rendered, System.Boolean valid, System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> errors, System.Collections.Generic.IReadOnlyList<EzClassify.Warning> warnings, System.Collections.Generic.IReadOnlyList<EzClassify.RenderedSurface> surfaces, System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> basis, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> directRules, System.Collections.Generic.IReadOnlyList<EzClassify.GuideComputedRule> computedRules, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> overriddenRules, System.Collections.Generic.IReadOnlyList<System.String> supportIds)
   property public EzClassify.GuideCompiledDetail Detail { get; set; }
   property public System.Boolean Valid { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Assertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideBasis> Basis { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.GuideComputedRule> ComputedRules { get; }
@@ -1143,6 +1161,7 @@ class sealed EzClassify.ProcessResult : System.IEquatable<EzClassify.ProcessResu
   property public System.Boolean Valid { get; }
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, EzClassify.RenderResult> Renders { get; }
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, EzClassify.SuggestResult> SuggestionsFor { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Assertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Change> AppliedFixes { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; }
@@ -1546,6 +1565,7 @@ class sealed EzClassify.ValidateResult : System.IEquatable<EzClassify.ValidateRe
   property public EzClassify.RenderAssessment Assessment { get; }
   property public System.Boolean InputWasValid { get; }
   property public System.Boolean Valid { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AggregateExplanation> Explanations { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Assertion> Assertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Change> AppliedFixes { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Notice> Notices { get; }

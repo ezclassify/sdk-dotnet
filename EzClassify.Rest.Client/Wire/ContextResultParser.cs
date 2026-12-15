@@ -47,6 +47,7 @@ internal static class ContextResultParser
             excessLabels: JsonRead.StrictStringList(el, "excessLabels"),
             rendered: JsonRead.RequiredString(el, "rendered"))
         {
+            Explanations = ResultParser.ReadExplanations(el),
             // Sent only when a rollup refused; absent stays null.
             Refusals = JsonRead.TolerantOptionalList(el, "refusals", ResultParser.ReadValidationError),
         };
@@ -1158,6 +1159,7 @@ internal static class ContextResultParser
         overriddenRules: JsonRead.RequiredList(el, "overriddenRules", ReadRuleReference),
         supportIds: JsonRead.StrictStringList(el, "supportIds"))
     {
+        Explanations = ResultParser.ReadExplanations(el),
         Detail = el.TryGetProperty("detail", out var detail) && detail.ValueKind != JsonValueKind.Null
             ? new GuideCompiledDetail(
                 evaluation: ResultParser.ReadEvaluationResult(JsonRead.RequiredProperty(detail, "evaluation")),

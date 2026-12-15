@@ -1204,6 +1204,9 @@ public sealed record GuideSummary
 /// <summary>Deterministic guide compilation for one authority basis and unit.</summary>
 public sealed record GuideCompiledResult
 {
+    /// <summary>Rollup decisions in execution order, when the engine combined markings.</summary>
+    public IReadOnlyList<AggregateExplanation>? Explanations { get; set; }
+
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are.</param>
     /// <param name="rendered">The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view a whole takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. Facts another declared surface writes are in <c>surfaces</c>; a fact a rule states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</param>
