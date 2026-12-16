@@ -1,4 +1,4 @@
-// Code generated from json-schemas@8bbd8b098162a3cb48f6204646372616f428022da9805a702965ae09e5e7ff6b by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
+// Code generated from json-schemas@e6168d174770eaa4186060e112ee41459440fb0cc0415ebecb0f7a405bc704cd by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -508,6 +508,9 @@ public sealed record ProcessResult
     /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
 
+    /// <summary>Results in evaluateConditions order. Null means the available evidence cannot settle the condition.</summary>
+    public IReadOnlyList<string>? ConditionResults { get; set; }
+
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
 
@@ -606,7 +609,7 @@ public sealed record ScanMatch
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="end">End position in the (possibly stripped) input text</param>
     /// <param name="marking">The matched marking string (as found in the document)</param>
-    /// <param name="result">What validate answers for this marking, read where it was found and in the role <c>role</c> names. A scan reads documents; it does not author them, so it carries no fix paths. A caller that wants to correct one region processes that region.</param>
+    /// <param name="result">What validate answers for this marking, read where it was found and in the role <c>role</c> names. A single value occupying the entire input can be reported as an invalid whole when it has a verified correction. A line within a longer document needs independent evidence of a marking.</param>
     /// <param name="role">Scheme-resolved structural role of this marking: <c>'whole'</c> (a document-wide marking: a page-top marking, a TLP document tag) or <c>'part'</c> (a per-region marking: a paragraph mark, a segment, a tag).</param>
     /// <param name="start">Start position in the (possibly stripped) input text</param>
     /// <param name="type">The output this marking is written in when the scan names no output format: <c>result.rendered</c> is written in it.</param>
@@ -628,7 +631,7 @@ public sealed record ScanMatch
     /// <summary>The matched marking string (as found in the document)</summary>
     public string Marking { get; }
 
-    /// <summary>What validate answers for this marking, read where it was found and in the role <c>role</c> names. A scan reads documents; it does not author them, so it carries no fix paths. A caller that wants to correct one region processes that region.</summary>
+    /// <summary>What validate answers for this marking, read where it was found and in the role <c>role</c> names. A single value occupying the entire input can be reported as an invalid whole when it has a verified correction. A line within a longer document needs independent evidence of a marking.</summary>
     public ValidateResult Result { get; }
 
     /// <summary>Scheme-resolved structural role of this marking: <c>'whole'</c> (a document-wide marking: a page-top marking, a TLP document tag) or <c>'part'</c> (a per-region marking: a paragraph mark, a segment, a tag).</summary>
@@ -645,6 +648,9 @@ public sealed record ScanMatch
 
     /// <summary>The marking text inside the wrapper: the capture group of the scheme's <c>embeddedMarking</c> pattern. Present only when <c>wrapped</c> is true. Consumers that need to re-process the marking must use this rather than stripping delimiters from <c>marking</c>, because the wrapper shape is scheme-declared and is not always a pair of parentheses.</summary>
     public string? Inner { get; set; }
+
+    /// <summary>A verified correction to a spelling or a missing separator for this occurrence, when available. The original text, validation and offsets still describe the input. For a wrapped mark, the replacement applies to its inner text.</summary>
+    public IReadOnlyList<Fix>? ProposedFixes { get; set; }
 }
 
 /// <summary>How far a scan got, and what stopped it when something did.</summary>
@@ -701,6 +707,9 @@ public sealed record UnreadMark
 
     /// <summary>The wrapped text as found in the document, wrapper included.</summary>
     public string Text { get; }
+
+    /// <summary>A verified correction to a spelling or a missing separator in the inner marking, when available. Preserve the scheme's wrapper. The attempted marking remains unread.</summary>
+    public IReadOnlyList<Fix>? ProposedFixes { get; set; }
 }
 
 /// <summary>A byte-offset span where a guide rule keyword or pattern matched in scanned text.</summary>
