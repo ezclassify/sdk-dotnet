@@ -1,4 +1,4 @@
-// Code generated from json-schemas@8bbd8b098162a3cb48f6204646372616f428022da9805a702965ae09e5e7ff6b by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
+// Code generated from json-schemas@3afbd3af05e0eb8486a71586a2ffd5b3b1b7502c352728af32b54327a3c07711 by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -507,6 +507,9 @@ public sealed record ProcessResult
 
     /// <summary>Advisories that do not affect <c>valid</c>, such as a deprecated concept.</summary>
     public IReadOnlyList<Warning> Warnings { get; }
+
+    /// <summary>Results in evaluateConditions order. Null means the available evidence cannot settle the condition.</summary>
+    public IReadOnlyList<string>? ConditionResults { get; set; }
 
     /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
     public ConceptColor? DisplayColor { get; set; }
