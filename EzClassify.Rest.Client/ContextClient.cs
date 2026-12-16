@@ -111,6 +111,7 @@ public sealed class ContextSchemeOps
     /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> marks the input as a portion of the given whole marking. Omitted, the input is treated as a whole marking.</param>
     /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Every proposed fix and every rank floor is worked out against the whole and these parts together, so a raise never lands below what a part needs. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Empty or absent, the whole stands alone.</param>
     /// <param name="outputs">The outputs to write into <see cref="ProcessResult.Renders"/>, each spelled exactly as a key of it is: a <c>surface/view</c> address for a scheme that declares surfaces, a format id otherwise. Omitted or empty, it is empty. The server refuses an output the scheme does not declare.</param>
+    /// <param name="evaluateConditions">Named conditions to evaluate in request order.</param>
     /// <param name="suggestFor">Category ids to answer picker options for, in <see cref="ProcessResult.SuggestionsFor"/>. Omitted, nothing is suggested and that property is null. The server refuses a category the scheme does not declare.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the process result.</returns>
@@ -126,12 +127,14 @@ public sealed class ContextSchemeOps
         IEnumerable<string>? parts = null,
         IEnumerable<string>? outputs = null,
         IEnumerable<string>? suggestFor = null,
+        IEnumerable<string>? evaluateConditions = null,
         CancellationToken cancellationToken = default)
     {
         using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
         var body = CtxPayload.AuthorBody(input, outputFormat, surface, inputFormat, assertions, contextDoc, parts);
         CtxPayload.PutIfSet(body, "outputs", outputs);
         CtxPayload.PutIfSet(body, "suggestFor", suggestFor);
+        CtxPayload.PutIfSet(body, "evaluateConditions", evaluateConditions);
         return await _client.CachedPostCtxAsync("scheme.process", Route("scheme/process"),
             body, ContextResultParser.ParseContextSchemeProcessResult, cancellationToken).ConfigureAwait(false);
     }
