@@ -181,6 +181,9 @@ function mapType(propSchema, isRequired, enumKey) {
     return isRequired ? resolved : resolved + '?';
   }
 
+  if (Array.isArray(propSchema.type) && propSchema.type.length === 2 && propSchema.type.includes('null')) {
+    return mapType({ ...propSchema, type: propSchema.type.find((type) => type !== 'null') }, false, enumKey);
+  }
   const t = Array.isArray(propSchema.type) ? 'string' : propSchema.type;
 
   switch (t) {
