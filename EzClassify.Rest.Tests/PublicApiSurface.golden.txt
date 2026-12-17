@@ -1339,6 +1339,7 @@ class sealed EzClassify.ScanMatch : System.IEquatable<EzClassify.ScanMatch>
   property public EzClassify.StructuralRole Role { get; }
   property public EzClassify.ValidateResult Result { get; }
   property public System.Boolean Wrapped { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; set; }
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
   property public System.String Inner { get; set; }
@@ -1506,6 +1507,7 @@ class sealed EzClassify.UnmarkedSpan : System.IEquatable<EzClassify.UnmarkedSpan
 class sealed EzClassify.UnreadMark : System.IEquatable<EzClassify.UnreadMark>
   ctor public .ctor(System.Int32 end, System.String inner, System.Boolean leading, System.Int32 start, System.String text)
   property public System.Boolean Leading { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; set; }
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
   property public System.String Inner { get; }

@@ -1,4 +1,4 @@
-// Code generated from the canonical OpenAPI contract (fa1e3fbb6a19531e1b25ecd4b2e9b69bd74b288960e9eed47d104dd9fd660acb) by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
+// Code generated from the canonical OpenAPI contract (6a0306e287c795f313137d1c7c31ef843937503c944653de4db7ea64bcf44010) by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -173,7 +173,7 @@ internal static class ResponseShapes
         ["RuleWhenQuantifier"] = ShapeNode.Obj(required: "", members: new[] { ("any", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))), ("all", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))), ("none", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))) }),
         ["ScanLimits"] = ShapeNode.Obj(required: "status regionsFound"),
         ["ScanResponseBody"] = ShapeNode.Obj(required: "results unread limits", members: new[] { ("results", ShapeNode.Arr(ShapeNode.Ref("ScanResult"))), ("unread", ShapeNode.Arr(ShapeNode.Ref("UnreadMark"))), ("limits", ShapeNode.Ref("ScanLimits")) }),
-        ["ScanResult"] = ShapeNode.Obj(required: "marking start end result type wrapped role", members: new[] { ("result", ShapeNode.Ref("ValidateResult")) }),
+        ["ScanResult"] = ShapeNode.Obj(required: "marking start end result type wrapped role", members: new[] { ("result", ShapeNode.Ref("ValidateResult")), ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))) }),
         ["SchemeScope"] = ShapeNode.Obj(required: "id label"),
         ["SchemeScopesResponse"] = ShapeNode.Arr(ShapeNode.Ref("SchemeScope")),
         ["SchemeSummary"] = ShapeNode.Obj(required: "id version name hasParts referenceSurfaceLabel", members: new[] { ("colorRules", ShapeNode.Arr(ShapeNode.Ref("MarkingColorRule"))), ("vocabulary", ShapeNode.Ref("Vocabulary")), ("referenceSurfaceLabel", ShapeNode.Ref("ReferenceSurfaceLabel")), ("contextFormats", ShapeNode.Obj(required: "whole part", members: new[] { ("whole", ShapeNode.Arr(null)), ("part", ShapeNode.Arr(null)) })), ("embeddedMarking", ShapeNode.Arr(ShapeNode.Ref("EmbeddedMarkingStyle"))) }),
@@ -189,7 +189,7 @@ internal static class ResponseShapes
         ["TraceInference"] = ShapeNode.Obj(required: "ruleId conceptId explanation"),
         ["TraceRepair"] = ShapeNode.Obj(required: "ruleId description before after"),
         ["TraceValidationIssue"] = ShapeNode.Obj(required: "constraintId message"),
-        ["UnreadMark"] = ShapeNode.Obj(required: "text start end inner leading"),
+        ["UnreadMark"] = ShapeNode.Obj(required: "text start end inner leading", members: new[] { ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))) }),
         ["UnrepresentableFact"] = ShapeNode.Obj(required: "conceptId reason"),
         ["UnrepresentableOutput"] = ShapeNode.Obj(required: "output reason"),
         ["UnrepresentableValue"] = ShapeNode.Any(false, (ShapeNode.Ref("UnrepresentableFact"), null), (ShapeNode.Ref("UnrepresentableOutput"), null)),
