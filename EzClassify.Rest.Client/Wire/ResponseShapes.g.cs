@@ -1,4 +1,4 @@
-// Code generated from the canonical OpenAPI contract (6310f295806bb3465bfe5780001dc7affef8164a589b566e07633282a917224b) by gen.mjs@49853d7296e0a8a9ce1a39a0373a92b1f4d27a4781a866835e414ec9f29f2888. DO NOT EDIT.
+// Code generated from the canonical OpenAPI contract (6a0306e287c795f313137d1c7c31ef843937503c944653de4db7ea64bcf44010) by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -154,7 +154,7 @@ internal static class ResponseShapes
         ["MatchValidateNode"] = ShapeNode.Obj(required: "validate", members: new[] { ("validate", ShapeNode.Ref("MatchValidationExpression")) }),
         ["MatchValidationExpression"] = ShapeNode.Obj(required: "candidate with", members: new[] { ("candidate", ShapeNode.Ref("MatchNode")) }),
         ["Notice"] = ShapeNode.Obj(required: "conceptId conceptName type text required"),
-        ["ProcessResult"] = ShapeNode.Obj(required: "appliedFixes assertions assessment errors inputWasValid notices proposedFixes rendered renders valid warnings", members: new[] { ("explanations", ShapeNode.Arr(ShapeNode.Ref("AggregateExplanation"))), ("assertions", ShapeNode.Arr(ShapeNode.Ref("Assertion"))), ("errors", ShapeNode.Arr(ShapeNode.Ref("ValidationError"))), ("warnings", ShapeNode.Arr(ShapeNode.Ref("Warning"))), ("appliedFixes", ShapeNode.Arr(ShapeNode.Ref("Change"))), ("assessment", ShapeNode.Ref("RenderAssessment")), ("recognition", ShapeNode.Ref("RecognitionWithCorrections")), ("notices", ShapeNode.Arr(ShapeNode.Ref("Notice"))), ("displayColor", ShapeNode.Ref("ConceptColor")), ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))), ("renders", ShapeNode.Ref("RenderResultsByFormat")), ("suggestionsFor", ShapeNode.Ref("SuggestResultsByCategory")) }),
+        ["ProcessResult"] = ShapeNode.Obj(required: "appliedFixes assertions assessment errors inputWasValid notices proposedFixes rendered renders valid warnings", members: new[] { ("explanations", ShapeNode.Arr(ShapeNode.Ref("AggregateExplanation"))), ("assertions", ShapeNode.Arr(ShapeNode.Ref("Assertion"))), ("errors", ShapeNode.Arr(ShapeNode.Ref("ValidationError"))), ("warnings", ShapeNode.Arr(ShapeNode.Ref("Warning"))), ("appliedFixes", ShapeNode.Arr(ShapeNode.Ref("Change"))), ("assessment", ShapeNode.Ref("RenderAssessment")), ("recognition", ShapeNode.Ref("RecognitionWithCorrections")), ("notices", ShapeNode.Arr(ShapeNode.Ref("Notice"))), ("displayColor", ShapeNode.Ref("ConceptColor")), ("conditionResults", ShapeNode.Arr(null)), ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))), ("renders", ShapeNode.Ref("RenderResultsByFormat")), ("suggestionsFor", ShapeNode.Ref("SuggestResultsByCategory")) }),
         ["ReadyResponse"] = ShapeNode.Obj(required: "status", members: new[] { ("warnings", ShapeNode.Arr(null)) }),
         ["RecognitionCorrection"] = ShapeNode.Obj(required: "start end original replacement reason"),
         ["RecognitionResult"] = ShapeNode.Obj(required: "status unmatched", members: new[] { ("unmatched", ShapeNode.Arr(ShapeNode.Ref("InputSpan"))) }),
@@ -173,7 +173,7 @@ internal static class ResponseShapes
         ["RuleWhenQuantifier"] = ShapeNode.Obj(required: "", members: new[] { ("any", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))), ("all", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))), ("none", ShapeNode.Arr(ShapeNode.Ref("RuleWhenNode"))) }),
         ["ScanLimits"] = ShapeNode.Obj(required: "status regionsFound"),
         ["ScanResponseBody"] = ShapeNode.Obj(required: "results unread limits", members: new[] { ("results", ShapeNode.Arr(ShapeNode.Ref("ScanResult"))), ("unread", ShapeNode.Arr(ShapeNode.Ref("UnreadMark"))), ("limits", ShapeNode.Ref("ScanLimits")) }),
-        ["ScanResult"] = ShapeNode.Obj(required: "marking start end result type wrapped role", members: new[] { ("result", ShapeNode.Ref("ValidateResult")) }),
+        ["ScanResult"] = ShapeNode.Obj(required: "marking start end result type wrapped role", members: new[] { ("result", ShapeNode.Ref("ValidateResult")), ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))) }),
         ["SchemeScope"] = ShapeNode.Obj(required: "id label"),
         ["SchemeScopesResponse"] = ShapeNode.Arr(ShapeNode.Ref("SchemeScope")),
         ["SchemeSummary"] = ShapeNode.Obj(required: "id version name hasParts referenceSurfaceLabel", members: new[] { ("colorRules", ShapeNode.Arr(ShapeNode.Ref("MarkingColorRule"))), ("vocabulary", ShapeNode.Ref("Vocabulary")), ("referenceSurfaceLabel", ShapeNode.Ref("ReferenceSurfaceLabel")), ("contextFormats", ShapeNode.Obj(required: "whole part", members: new[] { ("whole", ShapeNode.Arr(null)), ("part", ShapeNode.Arr(null)) })), ("embeddedMarking", ShapeNode.Arr(ShapeNode.Ref("EmbeddedMarkingStyle"))) }),
@@ -189,7 +189,7 @@ internal static class ResponseShapes
         ["TraceInference"] = ShapeNode.Obj(required: "ruleId conceptId explanation"),
         ["TraceRepair"] = ShapeNode.Obj(required: "ruleId description before after"),
         ["TraceValidationIssue"] = ShapeNode.Obj(required: "constraintId message"),
-        ["UnreadMark"] = ShapeNode.Obj(required: "text start end inner leading"),
+        ["UnreadMark"] = ShapeNode.Obj(required: "text start end inner leading", members: new[] { ("proposedFixes", ShapeNode.Arr(ShapeNode.Ref("Fix"))) }),
         ["UnrepresentableFact"] = ShapeNode.Obj(required: "conceptId reason"),
         ["UnrepresentableOutput"] = ShapeNode.Obj(required: "output reason"),
         ["UnrepresentableValue"] = ShapeNode.Any(false, (ShapeNode.Ref("UnrepresentableFact"), null), (ShapeNode.Ref("UnrepresentableOutput"), null)),

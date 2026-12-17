@@ -66,6 +66,7 @@ public class RequestSchemaConformanceTests
             ["scheme.process"] = ("scheme/process", c => c.Schemes!.Get("source").ProcessAsync(
                 "H//A", outputFormat: "banner", surface: "portion", inputFormat: "portion",
                 assertions: new[] { Level }, contextJson: PartOf, parts: new[] { "H//B" },
+                evaluateConditions: new[] { "when-restricted" },
                 outputs: new[] { "marking/short", "marking/long" }, suggestFor: new[] { "audience" })),
             ["scheme.explain"] = ("scheme/explain", c => c.Schemes!.Get("source").ExplainAsync(
                 "H//A", outputFormat: "banner", surface: "portion", inputFormat: "portion",

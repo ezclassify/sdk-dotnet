@@ -470,7 +470,7 @@ class sealed EzClassify.ContextSchemeOps
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeDiffResult> DiffAsync(System.String a, System.String b, System.String inputFormat = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeExplainResult> ExplainAsync(System.String input, System.String outputFormat = null, System.String surface = null, System.String inputFormat = null, System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions = null, System.String contextJson = null, System.Collections.Generic.IEnumerable<System.String> parts = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeNoticesResult> NoticesAsync(System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions, System.Threading.CancellationToken cancellationToken = default)
-  method public System.Threading.Tasks.Task<EzClassify.ContextSchemeProcessResult> ProcessAsync(System.String input, System.String outputFormat = null, System.String surface = null, System.String inputFormat = null, System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions = null, System.String contextJson = null, System.Collections.Generic.IEnumerable<System.String> parts = null, System.Collections.Generic.IEnumerable<System.String> outputs = null, System.Collections.Generic.IEnumerable<System.String> suggestFor = null, System.Threading.CancellationToken cancellationToken = default)
+  method public System.Threading.Tasks.Task<EzClassify.ContextSchemeProcessResult> ProcessAsync(System.String input, System.String outputFormat = null, System.String surface = null, System.String inputFormat = null, System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions = null, System.String contextJson = null, System.Collections.Generic.IEnumerable<System.String> parts = null, System.Collections.Generic.IEnumerable<System.String> outputs = null, System.Collections.Generic.IEnumerable<System.String> suggestFor = null, System.Collections.Generic.IEnumerable<System.String> evaluateConditions = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeRenderResult> RenderAsync(System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions, System.String outputFormat = null, EzClassify.RenderPreservation? preservation = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeScanResult> ScanAsync(System.String text, System.String outputFormat = null, System.String inputFormat = null, System.Threading.CancellationToken cancellationToken = default)
   method public System.Threading.Tasks.Task<EzClassify.ContextSchemeSuggestForCategoriesResult> SuggestForCategoriesAsync(System.Collections.Generic.IEnumerable<EzClassify.Assertion> assertions, System.Collections.Generic.IEnumerable<System.String> categoryIds, System.String outputFormat = null, System.String surface = null, System.Threading.CancellationToken cancellationToken = default)
@@ -1178,6 +1178,7 @@ class sealed EzClassify.ProcessResult : System.IEquatable<EzClassify.ProcessResu
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Notice> Notices { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ValidationError> Errors { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Warning> Warnings { get; }
+  property public System.Collections.Generic.IReadOnlyList<System.Boolean?> ConditionResults { get; set; }
   property public System.String Rendered { get; }
 
 class sealed EzClassify.RecognitionCorrection : System.IEquatable<EzClassify.RecognitionCorrection>
@@ -1338,6 +1339,7 @@ class sealed EzClassify.ScanMatch : System.IEquatable<EzClassify.ScanMatch>
   property public EzClassify.StructuralRole Role { get; }
   property public EzClassify.ValidateResult Result { get; }
   property public System.Boolean Wrapped { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; set; }
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
   property public System.String Inner { get; set; }
@@ -1505,6 +1507,7 @@ class sealed EzClassify.UnmarkedSpan : System.IEquatable<EzClassify.UnmarkedSpan
 class sealed EzClassify.UnreadMark : System.IEquatable<EzClassify.UnreadMark>
   ctor public .ctor(System.Int32 end, System.String inner, System.Boolean leading, System.Int32 start, System.String text)
   property public System.Boolean Leading { get; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.Fix> ProposedFixes { get; set; }
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
   property public System.String Inner { get; }
