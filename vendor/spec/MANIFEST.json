@@ -15,7 +15,7 @@
       "binary": "node",
       "script": "scripts/gen.mjs",
       "version": "node",
-      "sha256": "ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188",
+      "sha256": "80c35e4880bbbdca0c39ebf118bcfcfad697450b3b70bbdfb836a15325488235",
       "additionalInputs": [],
       "note": "sha256 is of scripts/gen.mjs; the generator reads only the vendored schemas and OpenAPI",
       "jsonSchemasSha256": "2c2258ffebc8160b708c121dbdfb9c8901994a1d81c4b9a932cbb02712dda6e2"
