@@ -356,29 +356,6 @@ public sealed record ScanResponseBody
     public ScanLimits Limits { get; }
 }
 
-/// <summary>
-/// A span of scanned text that no part marking governs, where the scheme
-/// requires one. How much text a part marking governs is the scheme's to say.
-/// Offsets are in UTF-16 code units in the input text, as on <see cref="ScanMatch"/>.
-/// </summary>
-public sealed record ScanUnmarkedSpan
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="start">Start position in the input text.</param>
-    /// <param name="end">End position in the input text.</param>
-    public ScanUnmarkedSpan(int start, int end)
-    {
-        Start = start;
-        End = end;
-    }
-
-    /// <summary>Start position in the input text.</summary>
-    public int Start { get; }
-
-    /// <summary>End position in the input text.</summary>
-    public int End { get; }
-}
-
 /// <summary>Resolved Context envelope returned by scheme scans.</summary>
 public sealed record ContextSchemeScanResult
 {

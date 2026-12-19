@@ -1,4 +1,4 @@
-// Code generated from json-schemas@9ede0502179673194db9c3ab613a554c9cb40341b1fa0d5f0de6a34e457a8e31 by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
+// Code generated from json-schemas@9ede0502179673194db9c3ab613a554c9cb40341b1fa0d5f0de6a34e457a8e31 by gen.mjs@80c35e4880bbbdca0c39ebf118bcfcfad697450b3b70bbdfb836a15325488235. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -710,6 +710,25 @@ public sealed record UnreadMark
 
     /// <summary>A verified correction to a spelling or a missing separator in the inner marking, when available. Preserve the scheme's wrapper. The attempted marking remains unread.</summary>
     public IReadOnlyList<Fix>? ProposedFixes { get; set; }
+}
+
+/// <summary>A span of scanned text that no part marking governs, where the scheme requires one.</summary>
+public sealed record ScanUnmarkedSpan
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="end">End position in the input text</param>
+    /// <param name="start">Start position in the input text</param>
+    public ScanUnmarkedSpan(int end, int start)
+    {
+        End = end;
+        Start = start;
+    }
+
+    /// <summary>End position in the input text</summary>
+    public int End { get; }
+
+    /// <summary>Start position in the input text</summary>
+    public int Start { get; }
 }
 
 /// <summary>A byte-offset span where a guide rule keyword or pattern matched in scanned text.</summary>
