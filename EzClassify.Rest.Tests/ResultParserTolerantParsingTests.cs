@@ -265,7 +265,11 @@ public class ResultParserProcessResultTests
             {
               "valid": false,
               "rendered": "SENSITIVE",
-              "renders": {},
+              "renders": {
+                "banner": {"rendered":"SENSITIVE","assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]},
+                           "displayColor":{"background":"#c62828","text":"#ffffff"}},
+                "portion": {"rendered":"S","assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]}}
+              },
               "assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]},
               "inputWasValid": false,
               "assertions": [{"conceptId":"SENSITIVE","categoryId":"level","confidence":"certain","source":"user"}],
@@ -280,6 +284,9 @@ public class ResultParserProcessResultTests
         var result = ResultParser.ParseProcessResult(json);
 
         Assert.Equal(new ConceptColor(background: "#c62828", text: "#ffffff"), result.DisplayColor);
+        // Each named render carries its own color, and none where the runtime sent none.
+        Assert.Equal(new ConceptColor(background: "#c62828", text: "#ffffff"), result.Renders["banner"].DisplayColor);
+        Assert.Null(result.Renders["portion"].DisplayColor);
     }
 
     [Fact]
@@ -713,24 +720,13 @@ public class ResultParserGuideRuleTests
     }
 
     [Fact]
-    public void ParseGuideRule_AKeywordThatIsNotAString_IsRefused()
-    {
-        using var nullKeyword = JsonDocument.Parse("""{"id":"r1","name":"R","outcome":{},"keywords":[null,"valid"]}""");
-        using var numberKeyword = JsonDocument.Parse("""{"id":"r1","name":"R","outcome":{},"keywords":[7]}""");
-
-        Assert.Throws<JsonException>(() => ResultParser.ParseGuideRule(nullKeyword.RootElement));
-        Assert.Throws<JsonException>(() => ResultParser.ParseGuideRule(numberKeyword.RootElement));
-    }
-
-    [Fact]
-    public void ParseGuideRule_NoKeywords_ReturnsNullKeywords()
+    public void ParseGuideRule_RequiredMembersOnly_LeavesOptionalTextNull()
     {
         using var doc = JsonDocument.Parse("""{"id":"r1","name":"Rule 1","outcome":{}}""");
         var rule = ResultParser.ParseGuideRule(doc.RootElement);
 
         Assert.Equal("r1", rule.Id);
         Assert.Equal("Rule 1", rule.Name);
-        Assert.Null(rule.Keywords);
         Assert.Null(rule.Category);
         Assert.Null(rule.Description);
     }
@@ -744,31 +740,23 @@ public class ResultParserGuideRuleTests
     }
 
     [Fact]
-    public void ParseGuideRule_FullPayload_CarriesOutcomeMatchOverridesRationaleWhen()
+    public void ParseGuideRule_FullPayload_CarriesOutcomeOverridesRationale()
     {
         using var doc = JsonDocument.Parse("""
             {
               "id": "r1",
               "name": "IP addresses",
               "outcome": {"rendered": "H//NETINT"},
-              "match": [{"type": "ipv4"}, {"type": "regex", "pattern": "10\\.0\\..*"}],
               "overrides": ["r0"],
-              "rationale": "Internal addressing reveals network topology.",
-              "when": {"allOf": ["r2", "r3"]}
+              "rationale": "Internal addressing reveals network topology."
             }
             """);
         var rule = ResultParser.ParseGuideRule(doc.RootElement);
 
         var outcome = Assert.IsType<JsonElement>(rule.Outcome);
         Assert.Equal("H//NETINT", outcome.GetProperty("rendered").GetString());
-        Assert.NotNull(rule.Match);
-        Assert.Equal(2, rule.Match!.Count);
-        var firstMatch = Assert.IsType<JsonElement>(rule.Match[0]);
-        Assert.Equal("ipv4", firstMatch.GetProperty("type").GetString());
         Assert.Equal(new[] { "r0" }, rule.Overrides);
         Assert.Equal("Internal addressing reveals network topology.", rule.Rationale);
-        var when = Assert.IsType<JsonElement>(rule.When);
-        Assert.Equal(JsonValueKind.Array, when.GetProperty("allOf").ValueKind);
     }
 
     [Fact]
@@ -778,10 +766,8 @@ public class ResultParserGuideRuleTests
         var rule = ResultParser.ParseGuideRule(doc.RootElement);
 
         Assert.Equal(JsonValueKind.Object, rule.Outcome.ValueKind);
-        Assert.Null(rule.Match);
         Assert.Null(rule.Overrides);
         Assert.Null(rule.Rationale);
-        Assert.Null(rule.When);
     }
 }
 
@@ -1066,15 +1052,6 @@ public class ResultParserMalformedShapeTests
         var ex = Assert.Throws<JsonException>(() => ResultParser.ParseProcessResult(
             """{"valid":true,"inputWasValid":true,"rendered":"LOW","renders":{},"assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]},"assertions":[],"errors":[],"warnings":[],"appliedFixes":[],"proposedFixes":[],"notices":[{"conceptId":"LEVEL_HIGH"}]}"""));
         Assert.Equal("$.notices[0].conceptName", ex.Path);
-    }
-
-    [Fact]
-    public void ParseGuideRule_NullKeywords_StayNull()
-    {
-        using var doc = JsonDocument.Parse("""{"id":"r1","name":"Rule","outcome":{},"keywords":null}""");
-        var rule = ResultParser.ParseGuideRule(doc.RootElement);
-
-        Assert.Null(rule.Keywords);
     }
 
     [Fact]

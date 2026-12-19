@@ -91,7 +91,7 @@ public class RequestSchemaConformanceTests
             ["scheme.aggregate-assertions"] = ("scheme/aggregate", c => c.Schemes!.Get("source").AggregateAssertionsAsync(
                 new[] { new[] { Level } }, outputFormat: "banner", surface: "portion", contextJson: PartOf)),
             ["scheme.scan"] = ("scheme/scan", c => c.Schemes!.Get("source").ScanAsync(
-                "text H text", outputFormat: "banner", inputFormat: "portion")),
+                "text H text", outputFormat: "banner", inputFormat: "portion", whole: "H", parts: new[] { "(H)" })),
             ["scheme.render"] = ("scheme/render", c => c.Schemes!.Get("source").RenderAsync(
                 new[] { Level }, outputFormat: "banner", preservation: RenderPreservation.Full)),
             ["scheme.check-coverage"] = ("scheme/check-coverage", c => c.Schemes!.Get("source").CheckCoverageAsync(

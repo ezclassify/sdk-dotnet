@@ -793,6 +793,7 @@ public class ContextClientTests
                         "result": { "valid": true, "rendered": "H", "inputWasValid": true, "assertions": [], "errors": [], "warnings": [], "appliedFixes": [], "notices": [],
                                     "assessment": { "emitted": [], "omitted": [], "collapsed": [], "conflicts": [], "unrepresentable": [] } } } ],
                   "unread": [],
+                  "unmarked": [],
                   "limits": { "status": "complete", "regionsFound": 1 } }
                 """),
         };
@@ -806,7 +807,52 @@ public class ContextClientTests
             // The distinction the object exists to carry: this document was
             // read to the end, so an empty list would have meant "clean".
             Assert.Equal(ScanStatus.Complete, matches.Result.Limits.Status);
+            Assert.Empty(matches.Result.Unmarked);
             Assert.Equal("/v1/ctx/acme-marking/1.0.0/scheme/scan", handler.Requests[^1].Path);
+            // Text alone is the whole document, so no document markings are sent.
+            Assert.DoesNotContain("\"document\"", handler.Requests[^1].Body);
+        }
+    }
+
+    [Fact]
+    public async Task Scan_SendsTheRestOfTheDocument_AndReadsUnmarkedSpans()
+    {
+        var routes = new Dictionary<string, (HttpStatusCode, string)>
+        {
+            ["/scheme/scan"] = (HttpStatusCode.OK, """
+                { "results": [], "unread": [],
+                  "unmarked": [ { "start": 0, "end": 9 }, { "start": 12, "end": 20 } ],
+                  "limits": { "status": "complete", "regionsFound": 0 } }
+                """),
+        };
+        var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
+        using (client)
+        {
+            var scan = await client.Scheme!.ScanAsync("one field", whole: "HIGH", parts: new[] { "(L)", "(H)" });
+
+            Assert.Equal(new[] { (0, 9), (12, 20) }, scan.Result.Unmarked.Select(span => (span.Start, span.End)));
+            Assert.Contains("\"document\":{\"whole\":\"HIGH\",\"parts\":[\"(L)\",\"(H)\"]}", handler.Requests[^1].Body);
+
+            await client.Scheme.ScanAsync("other field", parts: Array.Empty<string>());
+            // An empty list still states the document holds no other part.
+            Assert.Contains("\"document\":{\"parts\":[]}", handler.Requests[^1].Body);
+        }
+    }
+
+    [Fact]
+    public async Task Scan_RefusesAResponseWithoutUnmarkedSpans()
+    {
+        var routes = new Dictionary<string, (HttpStatusCode, string)>
+        {
+            ["/scheme/scan"] = (HttpStatusCode.OK, """
+                { "results": [], "unread": [], "limits": { "status": "complete", "regionsFound": 0 } }
+                """),
+        };
+        var (client, _) = await CtxClientFactory.ConnectAsync(routes);
+        using (client)
+        {
+            var ex = await Assert.ThrowsAsync<JsonException>(() => client.Scheme!.ScanAsync("text"));
+            Assert.Contains("$.result.unmarked", ex.Message);
         }
     }
 
@@ -815,7 +861,7 @@ public class ContextClientTests
     {
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
-            ["/scheme/render"] = (HttpStatusCode.OK, "{\"result\":\"LEVEL-HIGH\",\"assessment\":{\"emitted\":[{\"conceptId\":\"LEVEL_HIGH\",\"categoryId\":\"level\",\"value\":\"A&B\"}],\"omitted\":[],\"collapsed\":[],\"conflicts\":[],\"unrepresentable\":[{\"conceptId\":\"AUTH-X\",\"reason\":\"value-lossy\",\"detail\":\"value omitted\"},{\"output\":\"authority/block\",\"reason\":\"unresolved-context\"}]}}"),
+            ["/scheme/render"] = (HttpStatusCode.OK, "{\"result\":\"LEVEL-HIGH\",\"assessment\":{\"emitted\":[{\"conceptId\":\"LEVEL_HIGH\",\"categoryId\":\"level\",\"value\":\"A&B\"}],\"omitted\":[],\"collapsed\":[],\"conflicts\":[],\"unrepresentable\":[{\"conceptId\":\"AUTH-X\",\"reason\":\"value-lossy\",\"detail\":\"value omitted\"},{\"output\":\"authority/block\",\"reason\":\"unresolved-context\"}]},\"displayColor\":{\"background\":\"#c62828\",\"text\":\"#ffffff\"}}"),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
@@ -823,6 +869,7 @@ public class ContextClientTests
             var assertions = new[] { new Assertion(categoryId: "level", conceptId: "LEVEL_HIGH", confidence: Confidence.Certain, source: "parse") };
             var rendered = await client.Scheme!.RenderAsync(assertions, "banner", RenderPreservation.Full);
             Assert.Equal("LEVEL-HIGH", rendered.Result.Result);
+            Assert.Equal(new ConceptColor(background: "#c62828", text: "#ffffff"), rendered.Result.DisplayColor);
             Assert.Equal("A&B", rendered.Result.Assessment.Emitted[0].Value);
             // A fact the format cannot write, and an output refused whole.
             var fact = Assert.IsType<UnrepresentableFact>(rendered.Result.Assessment.Unrepresentable[0]);
@@ -981,9 +1028,8 @@ public class ContextClientTests
           "roleAware": true,
           "embeddedMarking": [ { "pattern": "\\((.+)\\)", "template": "({marking}) ", "autoInsert": "first-line" } ],
           "defaultRenderFormat": "banner",
-          "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" },
+          "hasParts": true, "hasWholeCategoryRequirements": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" },
           "definition": "def", "guidance": "guide", "colorFrom": "level",
-          "colorRules": [ { "color": { "background": "#fff", "text": "#000" }, "when": { "all": [] } } ],
           "vocabulary": { "rule": { "singular": "rule", "plural": "rules" } },
           "contextFormats": { "whole": ["banner"], "part": ["portion"] },
           "defaultScope": "default", "scopeLabel": "Scope" }
@@ -1004,6 +1050,7 @@ public class ContextClientTests
             Assert.Equal("acme", summary.Id);
             Assert.Equal("1.2.0", summary.Version);
             Assert.True(summary.HasParts);
+            Assert.True(summary.HasWholeCategoryRequirements);
 
             Assert.True(summary.RoleAware);
             // embeddedMarking is a list of styles, carried opaque.
@@ -1014,8 +1061,6 @@ public class ContextClientTests
             Assert.Equal("banner", summary.DefaultRenderFormat);
             Assert.Equal("Handbooks", summary.ReferenceSurfaceLabel.Plural);
             Assert.Equal("level", summary.ColorFrom);
-            Assert.Equal("#fff", Assert.Single(summary.ColorRules!).Color.Background);
-            Assert.NotNull(summary.ColorRules![0].When);
             Assert.Equal("rules", summary.Vocabulary!["rule"].Plural);
             Assert.Equal("banner", Assert.Single(summary.ContextFormats!.Whole));
             Assert.Equal("portion", Assert.Single(summary.ContextFormats!.Part));
@@ -1040,7 +1085,7 @@ public class ContextClientTests
             ["/1.0.0/scheme"] = (HttpStatusCode.OK, """
                 { "id": "acme", "version": "1.0.0", "name": "Acme", "description": "",
                   "defaultRenderFormat": "banner",
-                  "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
+                  "hasParts": true, "hasWholeCategoryRequirements": false, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
                 """),
         };
         var (client, _) = await CtxClientFactory.ConnectAsync(routes);
@@ -1051,7 +1096,6 @@ public class ContextClientTests
             Assert.Null(summary.RoleAware);
             Assert.Null(summary.EmbeddedMarking);
             Assert.Null(summary.Definition);
-            Assert.Null(summary.ColorRules);
             Assert.Null(summary.Vocabulary);
             Assert.Null(summary.ContextFormats);
             Assert.Null(summary.DefaultScope);
@@ -1072,7 +1116,7 @@ public class ContextClientTests
                   "defaultPartRenderFormat": "sensitivity/short",
                   "defaultWholeRenderFormat": "sensitivity/full",
                   "contextFormats": { "whole": ["full_line", "full_line_2019"], "part": ["short_line", "short_shared_line"] },
-                  "hasParts": true, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
+                  "hasParts": true, "hasWholeCategoryRequirements": false, "referenceSurfaceLabel": { "singular": "Handbook", "plural": "Handbooks" } }
                 """),
         };
         var (client, _) = await CtxClientFactory.ConnectAsync(routes);
@@ -1102,7 +1146,7 @@ public class ContextClientTests
                     "tier": "primary",
                     "definition": "The high level", "guidance": "Use sparingly",
                     "notices": [ { "type": "warning", "required": true, "text": "Handle with care",
-                                   "condition": "LEVEL_LOW", "views": { "short": "HC" } },
+                                   "views": { "short": "HC" } },
                                  { "type": "handling", "required": false, "text": "Optional note" } ],
                     "rulesReferencing": ["level-rule"],
                     "citation": "Source register, row 42" },
@@ -1137,11 +1181,10 @@ public class ContextClientTests
 
             Assert.Equal(2, concepts[0].Notices!.Count);
             var notice = concepts[0].Notices![0];
-            Assert.Equal(("warning", true, "Handle with care", "LEVEL_LOW"),
-                (notice.Type, notice.Required, notice.Text, notice.Condition));
+            Assert.Equal(("warning", true, "Handle with care"),
+                (notice.Type, notice.Required, notice.Text));
             Assert.Equal("HC", notice.Views!["short"]);
             Assert.False(concepts[0].Notices![1].Required);
-            Assert.Null(concepts[0].Notices![1].Condition);
             Assert.Null(concepts[0].Notices![1].Views);
 
             Assert.True(concepts[1].Deprecated);
@@ -1262,7 +1305,7 @@ public class ContextClientTests
             Assert.True(category.Single);
             Assert.True(category.HierarchyRoot);
             Assert.Equal("default", Assert.Single(category.Scopes!));
-            Assert.Equal("LEVEL_LOW", category.DefaultConcept!.Value.GetString());
+            Assert.Equal("LEVEL_LOW", category.DefaultConcept);
             // rollup is the merge operator's token as the server sent it.
             Assert.Equal("max", category.Rollup);
             Assert.Equal(2.5, category.Position);
@@ -1270,27 +1313,6 @@ public class ContextClientTests
             Assert.Equal(-0.5, category.PositionOverrides!["LEVEL_LOW"]);
             Assert.Equal(3, category.PositionOverrides["LEVEL_HIGH"]);
             Assert.Equal("/v1/ctx/acme-marking/1.0.0/scheme/categories", handler.Requests[^1].Path);
-        }
-    }
-
-    [Theory]
-    [InlineData("\"ORIGIN\"")]
-    [InlineData("{\"concept\":\"ORIGIN\",\"when\":{\"all\":[{\"category\":\"level\",\"is\":\"has_content\"}]}}")]
-    public async Task SchemeCategories_PreservesDefaultConceptExpression(string expression)
-    {
-        var routes = new Dictionary<string, (HttpStatusCode, string)>
-        {
-            ["/scheme/categories"] = (HttpStatusCode.OK, $$"""
-                [ { "id": "origin", "label": "Origin", "required": false, "single": true,
-                    "rollup": "first", "defaultConcept": {{expression}} } ]
-                """),
-        };
-        var (client, _) = await CtxClientFactory.ConnectAsync(routes);
-        using (client)
-        {
-            var category = Assert.Single(await client.Scheme!.CategoriesAsync());
-
-            Assert.Equal(expression, JsonSerializer.Serialize(category.DefaultConcept));
         }
     }
 
@@ -1903,7 +1925,7 @@ public class ContextClientTests
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
             ["/guide/view"] = (HttpStatusCode.OK, """
-                { "id": "g1", "name": "Guide", "description": "", "categories": [], "uncategorized": [ { "id": "r1", "name": "Rule", "outcomeText": "H", "isComputed": false, "keywords": [], "matcherLabels": [], "dependsOn": [], "dependsOnNames": [], "overrides": [], "overrideNames": [] } ] }
+                { "id": "g1", "name": "Guide", "description": "", "categories": [], "uncategorized": [ { "id": "r1", "name": "Rule", "outcomeText": "H", "isComputed": false, "matcherLabels": [], "dependsOn": [], "dependsOnNames": [], "overrides": [], "overrideNames": [] } ] }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
@@ -2139,7 +2161,8 @@ public class ContextClientTests
                   "wholes": [ { "marking": "RS/SO", "start": 0, "end": 6, "offsetEncoding":"utf-8-bytes" } ],
                   "wholeValidation": { "assertions": [ { "categoryId": "level", "conceptId": "RS", "confidence": "certain", "source": "parse" } ],
                                        "recognition": { "status": "complete", "inputFormat": "banner", "unmatched": [] },
-                                       "valid": true, "inputWasValid": true, "errors": [], "proposedFixes":[], "appliedFixes": [], "rendered": "RS/SO" },
+                                       "valid": true, "inputWasValid": true, "errors": [], "proposedFixes":[], "appliedFixes": [], "rendered": "RS/SO",
+                                       "displayColor": { "background": "#c62828", "text": "#ffffff" } },
                   "parts": [ { "marking": "S", "text": "para", "start": 10, "end": 14, "offsetEncoding":"utf-8-bytes", "scopeId":"part:1",
                                "validation": { "assertions": [ { "categoryId": "level", "conceptId": "S", "confidence": "certain", "source": "parse" } ],
                                                "recognition": { "status": "complete", "inputFormat": "sensitivity/short", "role": "part", "surface": "sensitivity", "unmatched": [] },
@@ -2172,6 +2195,9 @@ public class ContextClientTests
             Assert.Equal(FixAction.Reorder, Assert.Single(part.AppliedFixes).Action);
             Assert.True(report.WholeValidation!.InputWasValid);
             Assert.Null(report.WholeValidation.Recognition.Role);
+            // The settled marking's display color, and none where the runtime sent none.
+            Assert.Equal("#c62828", report.WholeValidation.DisplayColor!.Background);
+            Assert.Null(part.DisplayColor);
             Assert.NotNull(report.WholeCoversParts);
             Assert.Single(report.UnmarkedSpans);
             Assert.Equal(AuditVerdict.Mixed, report.OverallVerdict);

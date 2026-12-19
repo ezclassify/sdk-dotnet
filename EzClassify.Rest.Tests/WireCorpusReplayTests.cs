@@ -38,6 +38,32 @@ public class WireCorpusReplayTests
 
     private static string RecordedFindingId(string id) => WireCorpus.Vendored.ById[id].RequestBody!["determination"]!["findingId"]!.GetValue<string>();
 
+    private static string RecordedText(string id) => WireCorpus.Vendored.ById[id].RequestBody!["text"]!.GetValue<string>();
+
+    private const string LoosePair = "Loose paragraph.\n\nAnother loose paragraph.";
+    private const string MarkedThenLoose = "OPEN\n\n(OPEN) Marked paragraph.\n\nLoose paragraph.";
+
+    // Which spans no part marking governs is the scan's whole answer for a
+    // document that requires part markings, so the spans are compared exactly.
+    private static Action<object?, JsonNode?> SameUnmarked() =>
+        Check<ContextSchemeScanResult>((r, body) =>
+        {
+            Assert.Equal(
+                body["result"]!["unmarked"]!.AsArray().Select(span => (span!["start"]!.GetValue<int>(), span["end"]!.GetValue<int>())),
+                r.Result.Unmarked.Select(span => (span.Start, span.End)));
+            Assert.Equal(body["result"]!["limits"]!["status"]!.GetValue<string>(), r.Result.Limits.Status.ToString());
+        });
+
+    // The errors are the judgment these recordings exist to pin down.
+    private static Action<object?, JsonNode?> SameJudgment() =>
+        Check<ContextSchemeProcessResult>((r, body) =>
+        {
+            SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count);
+            Assert.Equal(
+                body["result"]!["errors"]!.AsArray().Select(e => e!["constraintId"]!.GetValue<string>()),
+                r.Result.Errors.Select(e => e.ConstraintId));
+        });
+
     private static string? RecordedContext(string id) => WireCorpus.Vendored.ById[id].RequestBody?["context"]?.ToJsonString();
 
     // Fixed fixture credentials make missing, wrong, or extra headers fail.
@@ -334,6 +360,14 @@ public class WireCorpusReplayTests
                     body["result"]!["suggestionsFor"]!["level"]!["suggestions"]!.AsArray().Select(s => s!["conceptId"]!.GetValue<string>()),
                     r.Result.SuggestionsFor!["level"].Suggestions.Select(s => s.ConceptId));
             })),
+        ["ctx-scheme-process.whole-with-parts-judges-the-document"] = Ctx("ez-parts-scoped", "ctx-scheme-process.whole-with-parts-judges-the-document",
+            async c => await c.Scheme!.ProcessAsync("SENSITIVE", parts: new[] { "SENSITIVE" }), SameJudgment()),
+        ["ctx-scheme-process.surface-states-its-own-scope"] = Ctx("ez-parts-scoped", "ctx-scheme-process.surface-states-its-own-scope",
+            async c => await c.Scheme!.ProcessAsync("OPEN", surface: "banner", parts: new[] { "SENSITIVE" }), SameJudgment()),
+        ["ctx-scheme-process.surface-with-facts-of-another-scope"] = Ctx("ez-parts-scoped", "ctx-scheme-process.surface-with-facts-of-another-scope",
+            async c => await c.Scheme!.ProcessAsync("SENSITIVE", surface: "banner", parts: new[] { "SENSITIVE" },
+                assertions: new[] { new Assertion(categoryId: "source", conceptId: "SOURCE_A", confidence: Confidence.Certain, source: "user") }),
+            SameJudgment()),
         ["ctx-scheme-validate.assertions"] = Ctx("ez-full", "ctx-scheme-validate.assertions",
             async c => await c.Scheme!.ValidateAsync(new[] { Open }),
             Check<ContextSchemeValidateResult>((r, body) =>
@@ -377,6 +411,28 @@ public class WireCorpusReplayTests
                 SameCount(r.Result.Results, body["result"]!["results"]!);
                 Assert.Equal(body["result"]!["limits"]!["status"]!.GetValue<string>(), r.Result.Limits.Status.ToString());
             })),
+        ["ctx-scheme-scan.unmarked-no-parts"] = Ctx("ez-full", "ctx-scheme-scan.unmarked-no-parts",
+            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN", parts: new[] { "(OPEN)" }), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-always"] = Ctx("ez-parts-always", "ctx-scheme-scan.unmarked-always",
+            async c => await c.Scheme!.ScanAsync(MarkedThenLoose), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-never"] = Ctx("ez-parts-never", "ctx-scheme-scan.unmarked-never",
+            async c => await c.Scheme!.ScanAsync(MarkedThenLoose, whole: "OPEN"), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-whole-absent"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-absent",
+            async c => await c.Scheme!.ScanAsync(LoosePair), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-whole-outside"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-outside",
+            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN"), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-whole-unreadable"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-unreadable",
+            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "NOT A MARKING"), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-part-absent"] = Ctx("ez-parts-part", "ctx-scheme-scan.unmarked-part-absent",
+            async c => await c.Scheme!.ScanAsync(LoosePair), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-part-outside"] = Ctx("ez-parts-part", "ctx-scheme-scan.unmarked-part-outside",
+            async c => await c.Scheme!.ScanAsync(LoosePair, parts: new[] { "(OPEN)" }), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-condition-holds"] = Ctx("ez-parts-ranked", "ctx-scheme-scan.unmarked-condition-holds",
+            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "SENSITIVE"), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-condition-fails"] = Ctx("ez-parts-ranked", "ctx-scheme-scan.unmarked-condition-fails",
+            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN"), SameUnmarked()),
+        ["ctx-scheme-scan.unmarked-limit"] = Ctx("ez-parts-always", "ctx-scheme-scan.unmarked-limit",
+            async c => await c.Scheme!.ScanAsync(RecordedText("ctx-scheme-scan.unmarked-limit")), SameUnmarked()),
         ["ctx-scheme-aggregate.ok"] = Ctx("ez-full", "ctx-scheme-aggregate.ok",
             async c => await c.Scheme!.AggregateAsync(new[] { "OPEN", "SENSITIVE" }),
             Check<ContextSchemeAggregateResult>((r, body) =>

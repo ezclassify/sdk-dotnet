@@ -1,4 +1,4 @@
-// Code generated from json-schemas@d27a48f785550720c5d72505f8b0282a37b1bef6eeda9864173749eb653a1c87 by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
+// Code generated from json-schemas@9ede0502179673194db9c3ab613a554c9cb40341b1fa0d5f0de6a34e457a8e31 by gen.mjs@ed6e780d764278d14d989c23f8c8f606c36ce6714182838475959e6aa845f188. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -768,12 +768,6 @@ public sealed record GuideRule
     /// <summary>How long the rule's outcome lasts, as the guide states it.</summary>
     public GuideDuration? Duration { get; set; }
 
-    /// <summary>Searchable terms for literal keyword filtering (absent on computed rules).</summary>
-    public IReadOnlyList<string>? Keywords { get; set; }
-
-    /// <summary>Named pattern matchers for content evaluation. Each entry is a <c>MatchNode</c>: a leaf spec referencing a built-in matcher (e.g. <c>{ type: 'ipv4' }</c>) or a custom regex (<c>{ type: 'regex', pattern: '...' }</c>), or a combinator node (<c>any</c> / <c>all</c> / <c>not</c> / <c>near</c> / <c>context</c> / <c>validate</c>) composed over child nodes. When content is evaluated, both <c>keywords</c> and <c>match</c> are checked.</summary>
-    public IReadOnlyList<JsonElement>? Match { get; set; }
-
     /// <summary>Rule IDs whose outcomes this rule replaces when active. When omitted (default), this rule's outcome is additive: it contributes alongside the rules it depends on.</summary>
     public IReadOnlyList<string>? Overrides { get; set; }
 
@@ -782,9 +776,6 @@ public sealed record GuideRule
 
     /// <summary>The rule's own reference in its guide, such as an item number. Shown with the guide's name when the rule may apply.</summary>
     public string? Reference { get; set; }
-
-    /// <summary>When present, the rule is computed: it activates when this block holds over the rules the user selected, and it is not offered as a checkbox.</summary>
-    public JsonElement? When { get; set; }
 }
 
 /// <summary>A guide rule matched by text scanning, with keyword spans.</summary>

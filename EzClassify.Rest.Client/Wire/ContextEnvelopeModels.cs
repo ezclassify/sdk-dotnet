@@ -161,6 +161,9 @@ public sealed record RenderResult
 
     /// <summary>What this render did to the state it was given.</summary>
     public RenderAssessment Assessment { get; }
+
+    /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
+    public ConceptColor? DisplayColor { get; set; }
 }
 
 /// <summary>Rendered marking payload and its preservation assessment.</summary>
@@ -180,6 +183,9 @@ public sealed record RenderResponse
 
     /// <summary>What this render did to the state it was given: what was written, what was left out, what collapsed, what this format cannot write. Bound to this render, not to the format in the abstract.</summary>
     public RenderAssessment Assessment { get; }
+
+    /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
+    public ConceptColor? DisplayColor { get; set; }
 }
 
 /// <summary>Resolved Context envelope returned by scheme processing, the author's call.</summary>
@@ -319,19 +325,21 @@ public sealed record ContextSchemeAggregateResult
 }
 
 /// <summary>What a scan answers: the markings it found, the wrapped marks it could
-/// not read, and how far it got. An empty list is what a clean document and an
-/// abandoned scan both look like, so the limit report travels with the results
-/// rather than being inferred.</summary>
+/// not read, the text no part marking governs, and how far it got. An empty list
+/// is what a clean document and an abandoned scan both look like, so the limit
+/// report travels with the results rather than being inferred.</summary>
 public sealed record ScanResponseBody
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="results">The markings the scan found, in document order.</param>
     /// <param name="unread">The wrapped marks the scan found but could not read, in document order. Empty when every wrapped mark it reached was read. Text past where the scan stopped was never offered to recognition, so none of it is listed.</param>
+    /// <param name="unmarked">The spans of the scanned text that no part marking governs, in document order, listed only where the scheme requires a part marking for the document the text and the request's document markings form together. Empty when the scheme has no parts, requires none, or its requirement does not hold for that document. When the scan stopped at a resource limit, the spans cover only the text the scan read.</param>
     /// <param name="limits">How far the scan got, and what stopped it.</param>
-    public ScanResponseBody(IReadOnlyList<ScanMatch> results, IReadOnlyList<UnreadMark> unread, ScanLimits limits)
+    public ScanResponseBody(IReadOnlyList<ScanMatch> results, IReadOnlyList<UnreadMark> unread, IReadOnlyList<ScanUnmarkedSpan> unmarked, ScanLimits limits)
     {
         Results = results ?? throw new ArgumentNullException(nameof(results));
         Unread = unread ?? throw new ArgumentNullException(nameof(unread));
+        Unmarked = unmarked ?? throw new ArgumentNullException(nameof(unmarked));
         Limits = limits ?? throw new ArgumentNullException(nameof(limits));
     }
 
@@ -341,8 +349,34 @@ public sealed record ScanResponseBody
     /// <summary>The wrapped marks the scan found but could not read, in document order. Empty when every wrapped mark it reached was read. Text past where the scan stopped was never offered to recognition, so none of it is listed.</summary>
     public IReadOnlyList<UnreadMark> Unread { get; }
 
+    /// <summary>The spans of the scanned text that no part marking governs, in document order, listed only where the scheme requires a part marking for the document the text and the request's document markings form together. Empty when the scheme has no parts, requires none, or its requirement does not hold for that document. When the scan stopped at a resource limit, the spans cover only the text the scan read.</summary>
+    public IReadOnlyList<ScanUnmarkedSpan> Unmarked { get; }
+
     /// <summary>How far the scan got, and what stopped it.</summary>
     public ScanLimits Limits { get; }
+}
+
+/// <summary>
+/// A span of scanned text that no part marking governs, where the scheme
+/// requires one. How much text a part marking governs is the scheme's to say.
+/// Offsets are in UTF-16 code units in the input text, as on <see cref="ScanMatch"/>.
+/// </summary>
+public sealed record ScanUnmarkedSpan
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="start">Start position in the input text.</param>
+    /// <param name="end">End position in the input text.</param>
+    public ScanUnmarkedSpan(int start, int end)
+    {
+        Start = start;
+        End = end;
+    }
+
+    /// <summary>Start position in the input text.</summary>
+    public int Start { get; }
+
+    /// <summary>End position in the input text.</summary>
+    public int End { get; }
 }
 
 /// <summary>Resolved Context envelope returned by scheme scans.</summary>
