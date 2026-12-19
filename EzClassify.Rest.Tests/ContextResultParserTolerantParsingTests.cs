@@ -65,7 +65,7 @@ public class ContextResultParserTolerantParsingTests
         var view = ContextResultParser.ParseGuideView("""
           {"id":"g","name":"Guide","description":"","uncategorized":[],
            "categories":[{"id":"net","label":"Network","items":[{"id":"r2","name":"Topology","outcomeText":"SENSITIVE","isComputed":true,
-             "whenText":"r1 is active","keywords":[],"matcherLabels":["CIDR block"],"dependsOn":["r1"],"dependsOnNames":["Addresses"],
+             "whenText":"r1 is active","matcherLabels":["CIDR block"],"dependsOn":["r1"],"dependsOnNames":["Addresses"],
              "overrides":[],"overrideNames":[]}]}]}
           """);
 

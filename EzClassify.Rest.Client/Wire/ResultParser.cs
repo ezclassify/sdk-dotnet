@@ -329,7 +329,7 @@ internal static class ResultParser
 
     // A presentation default the scheme derives for the marking. Optional on every result that
     // carries it, so absent and null both read as "no color".
-    private static ConceptColor? OptionalDisplayColor(JsonElement root) =>
+    internal static ConceptColor? OptionalDisplayColor(JsonElement root) =>
         root.TryGetProperty("displayColor", out var color) && color.ValueKind != JsonValueKind.Null
             ? ContextResultParser.ParseConceptColorElement(color)
             : null;
@@ -397,7 +397,10 @@ internal static class ResultParser
             var value = render.Value;
             parsed[render.Name] = new RenderResult(
                 rendered: JsonRead.RequiredString(value, "rendered"),
-                assessment: ParseRenderAssessmentElement(JsonRead.RequiredProperty(value, "assessment")));
+                assessment: ParseRenderAssessmentElement(JsonRead.RequiredProperty(value, "assessment")))
+            {
+                DisplayColor = OptionalDisplayColor(value),
+            };
         }
         return new ReadOnlyDictionary<string, RenderResult>(parsed);
     }
@@ -544,6 +547,7 @@ internal static class ResultParser
         return new ScanResponseBody(
             results: ParseScanMatchesElement(JsonRead.RequiredProperty(root, "results")),
             unread: JsonRead.RequiredList(root, "unread", ReadUnreadMark),
+            unmarked: JsonRead.RequiredList(root, "unmarked", ReadScanUnmarkedSpan),
             limits: new ScanLimits(
                 regionsFound: JsonRead.RequiredInt(limits, "regionsFound"),
                 status: new ScanStatus(JsonRead.RequiredString(limits, "status")))
@@ -579,6 +583,14 @@ internal static class ResultParser
             text: JsonRead.RequiredString(el, "text"));
     }
 
+    internal static ScanUnmarkedSpan ReadScanUnmarkedSpan(JsonElement el)
+    {
+        JsonRead.RequireObject(el, "unmarked span");
+        return new ScanUnmarkedSpan(
+            start: JsonRead.RequiredInt(el, "start"),
+            end: JsonRead.RequiredInt(el, "end"));
+    }
+
     /// <summary>Parse a guide rule from a JSON element.</summary>
     public static GuideRule ParseGuideRule(JsonElement el)
     {
@@ -595,13 +607,10 @@ internal static class ResultParser
         {
             Category = JsonRead.OptionalString(el, "category"),
             Description = JsonRead.OptionalString(el, "description"),
-            Keywords = JsonRead.StrictOptionalStringList(el, "keywords"),
-            Match = OptionalOpaqueList(el, "match"),
             Overrides = JsonRead.TolerantOptionalStringList(el, "overrides"),
             Duration = ContextResultParser.OptionalGuideDuration(el),
             Rationale = JsonRead.OptionalString(el, "rationale"),
             Reference = JsonRead.OptionalString(el, "reference"),
-            When = OptionalOpaque(el, "when"),
         };
     }
 
@@ -697,29 +706,6 @@ internal static class ResultParser
                 Reason = JsonRead.OptionalString(rule, "reason"),
             }),
             warnings: JsonRead.RequiredList(root, "warnings", ReadWarning));
-    }
-
-    /// <summary>
-    /// Carry an optional opaque property through as a boxed <see cref="JsonElement"/>.
-    /// Cloned so it survives disposal of the source <see cref="JsonDocument"/>.
-    /// Missing or JSON-null values yield <c>null</c>.
-    /// </summary>
-    private static JsonElement? OptionalOpaque(JsonElement parent, string key)
-        => parent.TryGetProperty(key, out var el) && el.ValueKind != JsonValueKind.Null
-            ? el.Clone()
-            : null;
-
-    /// <summary>
-    /// Carry an optional array of opaque values through as cloned elements.
-    /// Missing, null, or non-array values yield <c>null</c>.
-    /// </summary>
-    private static IReadOnlyList<JsonElement>? OptionalOpaqueList(JsonElement parent, string key)
-    {
-        if (!parent.TryGetProperty(key, out var arr) || arr.ValueKind != JsonValueKind.Array)
-            return null;
-        var list = new List<JsonElement>();
-        foreach (var el in arr.EnumerateArray()) list.Add(el.Clone());
-        return list.AsReadOnly();
     }
 
 }

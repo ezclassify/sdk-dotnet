@@ -458,6 +458,11 @@ const TARGETS = [
     summary: 'A wrapped mark a scan found but could not read.',
   },
   {
+    file: 'scan-unmarked-span.schema.json',
+    className: 'ScanUnmarkedSpan',
+    summary: 'A span of scanned text that no part marking governs, where the scheme requires one.',
+  },
+  {
     file: 'guide-scan-span.schema.json',
     className: 'GuideScanSpan',
     summary: 'A byte-offset span where a guide rule keyword or pattern matched in scanned text.',

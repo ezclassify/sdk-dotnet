@@ -273,7 +273,6 @@ internal static class ContextResultParser
             name: JsonRead.RequiredString(el, "name"),
             outcomeText: JsonRead.RequiredString(el, "outcomeText"),
             isComputed: JsonRead.RequiredBool(el, "isComputed"),
-            keywords: JsonRead.StrictStringList(el, "keywords"),
             matcherLabels: JsonRead.StrictStringList(el, "matcherLabels"),
             dependsOn: JsonRead.StrictStringList(el, "dependsOn"),
             dependsOnNames: JsonRead.StrictStringList(el, "dependsOnNames"),
@@ -454,7 +453,10 @@ internal static class ContextResultParser
     {
         var envelope = ParseContextEnvelope(json, "scheme render", "ContextSchemeRenderResult", el => new RenderResponse(
             result: ParseRenderResultElement(el),
-            assessment: ResultParser.ParseRenderAssessmentElement(JsonRead.RequiredProperty(el, "assessment"))));
+            assessment: ResultParser.ParseRenderAssessmentElement(JsonRead.RequiredProperty(el, "assessment")))
+        {
+            DisplayColor = ResultParser.OptionalDisplayColor(el),
+        });
         return new(resolution: envelope.Resolution, result: envelope.Result);
     }
 
@@ -661,6 +663,7 @@ internal static class ContextResultParser
             version: JsonRead.RequiredString(root, "version"),
             name: JsonRead.RequiredString(root, "name"),
             hasParts: JsonRead.RequiredBool(root, "hasParts"),
+            hasWholeCategoryRequirements: JsonRead.RequiredBool(root, "hasWholeCategoryRequirements"),
             referenceSurfaceLabel: ParseReferenceSurfaceLabelElement(JsonRead.RequiredProperty(root, "referenceSurfaceLabel")))
         {
             Description = JsonRead.OptionalString(root, "description"),
@@ -671,8 +674,6 @@ internal static class ContextResultParser
             Guidance = JsonRead.OptionalString(root, "guidance"),
             Marking = JsonRead.OptionalString(root, "marking"),
             ColorFrom = JsonRead.OptionalString(root, "colorFrom"),
-            ColorRules = root.TryGetProperty("colorRules", out var rules) && rules.ValueKind == JsonValueKind.Array
-                ? JsonRead.ElementList(rules, ParseMarkingColorRuleElement) : null,
             Vocabulary = root.TryGetProperty("vocabulary", out var vocabulary) && vocabulary.ValueKind == JsonValueKind.Object
                 ? ParseVocabularyElement(vocabulary) : null,
             ContextFormats = root.TryGetProperty("contextFormats", out var formats) && formats.ValueKind == JsonValueKind.Object
@@ -734,7 +735,6 @@ internal static class ContextResultParser
             required: required.GetBoolean(),
             text: JsonRead.RequiredString(el, "text"))
         {
-            Condition = JsonRead.OptionalString(el, "condition"),
             Views = OptionalStringMap(el, "views"),
         };
     }
@@ -758,7 +758,7 @@ internal static class ContextResultParser
             Scopes = JsonRead.StrictOptionalStringList(el, "scopes"),
             Position = OptionalDouble(el, "position"),
             HierarchyRoot = OptionalBool(el, "hierarchyRoot"),
-            DefaultConcept = OptionalElement(el, "defaultConcept"),
+            DefaultConcept = JsonRead.OptionalString(el, "defaultConcept"),
         });
     }
 
@@ -872,16 +872,6 @@ internal static class ContextResultParser
     {
         JsonRead.RequireObject(el, "reference surface label");
         return new ReferenceSurfaceLabel(singular: JsonRead.RequiredString(el, "singular"), plural: JsonRead.RequiredString(el, "plural"));
-    }
-
-    private static MarkingColorRule ParseMarkingColorRuleElement(JsonElement el)
-    {
-        JsonRead.RequireObject(el, "marking color rule");
-        return new MarkingColorRule(
-            ParseConceptColorElement(JsonRead.RequiredProperty(el, "color")))
-        {
-            When = OptionalElement(el, "when"),
-        };
     }
 
     internal static ConceptColor ParseConceptColorElement(JsonElement el)
@@ -1387,7 +1377,10 @@ internal static class ContextResultParser
             errors: JsonRead.RequiredList(el, "errors", ResultParser.ReadValidationError),
             proposedFixes: JsonRead.RequiredList(el, "proposedFixes", ResultParser.ReadFix),
             appliedFixes: JsonRead.RequiredList(el, "appliedFixes", ResultParser.ReadChange),
-            rendered: JsonRead.RequiredString(el, "rendered"));
+            rendered: JsonRead.RequiredString(el, "rendered"))
+        {
+            DisplayColor = ResultParser.OptionalDisplayColor(el),
+        };
     }
 
 }

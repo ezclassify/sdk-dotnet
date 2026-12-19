@@ -760,19 +760,17 @@ public sealed record GuideRuleView
     /// <param name="name">The rule's display name.</param>
     /// <param name="outcomeText">The rule's outcome for display: its rendered marking, or its concept ids listed in order when it has none. Empty when the outcome carries neither.</param>
     /// <param name="isComputed">True when the rule has a <c>when</c> condition and is activated by it.</param>
-    /// <param name="keywords">The keywords a text scan matches for this rule.</param>
     /// <param name="matcherLabels">Labels like "IPv4 address", "CIDR block", already resolved via getMatcher.</param>
     /// <param name="dependsOn">Rule ids this compound rule references.</param>
     /// <param name="dependsOnNames">Resolved display names for each id in <c>dependsOn</c>, index-aligned, so a "depends on" line reads the rule's name rather than its raw id. <c>dependsOn</c> stays as the machine keys.</param>
     /// <param name="overrides">Rule ids this compound rule overrides when it fires.</param>
     /// <param name="overrideNames">Resolved display names for each id in <c>overrides</c>, index-aligned, so the Guidebook "Overrides:" line reads rule names rather than raw ids, matching the sibling "When:" line which already resolves display. <c>overrides</c> stays as the machine keys.</param>
-    public GuideRuleView(string id, string name, string outcomeText, bool isComputed, IReadOnlyList<string> keywords, IReadOnlyList<string> matcherLabels, IReadOnlyList<string> dependsOn, IReadOnlyList<string> dependsOnNames, IReadOnlyList<string> overrides, IReadOnlyList<string> overrideNames)
+    public GuideRuleView(string id, string name, string outcomeText, bool isComputed, IReadOnlyList<string> matcherLabels, IReadOnlyList<string> dependsOn, IReadOnlyList<string> dependsOnNames, IReadOnlyList<string> overrides, IReadOnlyList<string> overrideNames)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Name = name ?? throw new ArgumentNullException(nameof(name));
         OutcomeText = outcomeText ?? throw new ArgumentNullException(nameof(outcomeText));
         IsComputed = isComputed;
-        Keywords = keywords ?? throw new ArgumentNullException(nameof(keywords));
         MatcherLabels = matcherLabels ?? throw new ArgumentNullException(nameof(matcherLabels));
         DependsOn = dependsOn ?? throw new ArgumentNullException(nameof(dependsOn));
         DependsOnNames = dependsOnNames ?? throw new ArgumentNullException(nameof(dependsOnNames));
@@ -791,9 +789,6 @@ public sealed record GuideRuleView
 
     /// <summary>True when the rule has a <c>when</c> condition and is activated by it.</summary>
     public bool IsComputed { get; }
-
-    /// <summary>The keywords a text scan matches for this rule.</summary>
-    public IReadOnlyList<string> Keywords { get; }
 
     /// <summary>Labels like "IPv4 address", "CIDR block", already resolved via getMatcher.</summary>
     public IReadOnlyList<string> MatcherLabels { get; }
@@ -878,6 +873,9 @@ public sealed record MarkingValidation
 
     /// <summary>The settled marking, written as validate writes it when the request names no output: in the scheme's default format, or for a scheme that declares <c>render.surfaces</c>, in the defaults for the role the marking has in this document that the rule <c>RenderConfigDoc.surfaces</c> states for an unnamed output selects.</summary>
     public string Rendered { get; }
+
+    /// <summary>Portable scheme-derived display color for the settled marking. Embedding hosts may override this presentation default.</summary>
+    public ConceptColor? DisplayColor { get; set; }
 }
 
 /// <summary>A run of document text that falls outside every detected marking.</summary>
@@ -1200,30 +1198,6 @@ public sealed record SchemeContextFormats
 }
 
 /// <summary>
-/// One entry in a scheme's ordered display-color rule list. The last rule may
-/// omit <see cref="When"/> to act as the unconditional fallback.
-///
-/// <see cref="When"/> stays opaque JSON for the same reason
-/// <see cref="GuideRule.When"/> does: it carries the recursive
-/// assertion-match DSL, which this SDK passes through rather than over-models.
-/// </summary>
-public sealed record MarkingColorRule
-{
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="color">Complete background/text pair to use when the condition matches.</param>
-    public MarkingColorRule(ConceptColor color)
-    {
-        Color = color ?? throw new ArgumentNullException(nameof(color));
-    }
-
-    /// <summary>Complete background/text pair to use when the condition matches.</summary>
-    public ConceptColor Color { get; }
-
-    /// <summary>Assertion-set condition. Omit only on the final rule to create the standard unconditional/anything-else fallback.</summary>
-    public JsonElement? When { get; set; }
-}
-
-/// <summary>
 /// High-level metadata for a composed scheme: identity, presentation
 /// configuration, and the render defaults a remote caller cannot derive from
 /// the other sub-resources.
@@ -1247,13 +1221,15 @@ public sealed record SchemeSummary
     /// <param name="version">Scheme semantic version.</param>
     /// <param name="name">Display name from the scheme metadata.</param>
     /// <param name="hasParts">Whether the scheme declares parts. False: nothing is read as a part, no part is required, and a request that names the part role is refused.</param>
+    /// <param name="hasWholeCategoryRequirements">Whether the scheme names categories a whole marking must carry, under any condition. Which categories, and when, stay with the runtime.</param>
     /// <param name="referenceSurfaceLabel">Display label for this scheme's own reference component, the Handbook: the scheme's override or the generic "Handbook" / "Handbooks" when it declares none. Always populated.</param>
-    public SchemeSummary(string id, string version, string name, bool hasParts, ReferenceSurfaceLabel referenceSurfaceLabel)
+    public SchemeSummary(string id, string version, string name, bool hasParts, bool hasWholeCategoryRequirements, ReferenceSurfaceLabel referenceSurfaceLabel)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Version = version ?? throw new ArgumentNullException(nameof(version));
         Name = name ?? throw new ArgumentNullException(nameof(name));
         HasParts = hasParts;
+        HasWholeCategoryRequirements = hasWholeCategoryRequirements;
         ReferenceSurfaceLabel = referenceSurfaceLabel ?? throw new ArgumentNullException(nameof(referenceSurfaceLabel));
     }
 
@@ -1275,6 +1251,9 @@ public sealed record SchemeSummary
     /// <summary>Whether the scheme declares parts. False: nothing is read as a part, no part is required, and a request that names the part role is refused.</summary>
     public bool HasParts { get; }
 
+    /// <summary>Whether the scheme names categories a whole marking must carry, under any condition. Which categories, and when, stay with the runtime.</summary>
+    public bool HasWholeCategoryRequirements { get; }
+
     /// <summary>Display label for this scheme's own reference component, the Handbook: the scheme's override or the generic "Handbook" / "Handbooks" when it declares none. Always populated.</summary>
     public ReferenceSurfaceLabel ReferenceSurfaceLabel { get; }
 
@@ -1295,9 +1274,6 @@ public sealed record SchemeSummary
 
     /// <summary>Single-category scheme-default color source, when category mode is used.</summary>
     public string? ColorFrom { get; set; }
-
-    /// <summary>Ordered rule-driven color outcomes, when rule mode is used.</summary>
-    public IReadOnlyList<MarkingColorRule>? ColorRules { get; set; }
 
     /// <summary>Display vocabulary: the scheme's <c>vocabulary</c> terms, followed by <c>whole</c> and <c>part</c> from <c>whole.called</c> and <c>part.called</c> when stated.</summary>
     public IReadOnlyDictionary<string, Term>? Vocabulary { get; set; }
@@ -1344,9 +1320,6 @@ public sealed record ConceptNotice
 
     /// <summary>The notice text the marking requires.</summary>
     public string Text { get; }
-
-    /// <summary>Only show when this concept is also present</summary>
-    public string? Condition { get; set; }
 
     /// <summary>The value this notice is registered under, keyed by view. A view that has a controlled vocabulary for notices spells this notice as one of its values; a view that has none, or that does not register this particular notice, has no entry here and the notice travels unregistered. The value belongs to the notice because that is what it names: a second notice on the same concept is a second registration.</summary>
     public IReadOnlyDictionary<string, string>? Views { get; set; }
@@ -1457,10 +1430,8 @@ public sealed record ConceptView
 /// the scopes that offer it, and how its concepts roll up and sort. The same
 /// shape a local engine's scheme view carries.
 ///
-/// <see cref="Sort"/> and <see cref="DefaultConcept"/> stay opaque JSON. Sort
-/// is a single key or an ordered list of keys; the default is either an
-/// unconditional concept identifier or a conditional object holding its
-/// concept and when expression. <see cref="Rollup"/> is the merge operator
+/// <see cref="Sort"/> stays opaque JSON: a single key or an ordered list of
+/// keys. <see cref="Rollup"/> is the merge operator
 /// applied across aggregated inputs, kept as the token the server sent.
 /// Position overrides apply only to this category when position sorting is
 /// selected.
@@ -1508,8 +1479,8 @@ public sealed record CategoryView
     /// <summary>When true, the category grades its concepts by severity <c>rank</c>, and a coverage comparison counts a whole-marking concept here as covering a part's concept of equal or lower rank. It does not change rendering.</summary>
     public bool? HierarchyRoot { get; set; }
 
-    /// <summary>Concept ID to assert automatically when no selection exists in this category. With <c>single: true</c>, this provides a default level. Mirrors the scheme's <c>default_concept</c> for the category.</summary>
-    public JsonElement? DefaultConcept { get; set; }
+    /// <summary>Concept ID to assert automatically when no selection exists in this category. With <c>single: true</c>, this provides a default level. Present only when the scheme's <c>default_concept</c> for the category always applies. A default that depends on a condition is applied by the engine and not described here.</summary>
+    public string? DefaultConcept { get; set; }
 }
 
 /// <summary>

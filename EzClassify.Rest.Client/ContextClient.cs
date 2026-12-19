@@ -109,7 +109,7 @@ public sealed class ContextSchemeOps
     /// <param name="inputFormat">Optional name for what the text is read as: a format id, or for a scheme that declares surfaces, a view id, a <c>surface/view</c> address, or one of a view's forms. Omitted, recognition works it out and reports the view or format it read the text as in <see cref="RecognitionWithCorrections.InputFormat"/>.</param>
     /// <param name="assertions">Optional facts already chosen, settled together with <paramref name="input"/> as one marking.</param>
     /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> marks the input as a portion of the given whole marking. Omitted, the input is treated as a whole marking.</param>
-    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Every proposed fix and every rank floor is worked out against the whole and these parts together, so a raise never lands below what a part needs. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Empty or absent, the whole stands alone.</param>
+    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Every proposed fix and every rank floor is worked out against the whole and these parts together, so a raise never lands below what a part needs. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Absent, the marking is judged on its own. A list, even an empty one, makes it the whole of the document those parts belong to, so the document's own whole requirements apply too. With <paramref name="surface"/>, they apply only to the categories the call states: those on that surface, and those on the scopes of any facts handed in with it.</param>
     /// <param name="outputs">The outputs to write into <see cref="ProcessResult.Renders"/>, each spelled exactly as a key of it is: a <c>surface/view</c> address for a scheme that declares surfaces, a format id otherwise. Omitted or empty, it is empty. The server refuses an output the scheme does not declare.</param>
     /// <param name="evaluateConditions">Named conditions to evaluate in request order.</param>
     /// <param name="suggestFor">Category ids to answer picker options for, in <see cref="ProcessResult.SuggestionsFor"/>. Omitted, nothing is suggested and that property is null. The server refuses a category the scheme does not declare.</param>
@@ -158,7 +158,7 @@ public sealed class ContextSchemeOps
     /// <param name="surface">Optional validation surface, named with one of the scheme's scope ids. Omitted, the marking is evaluated as a whole.</param>
     /// <param name="outputFormat">Optional output the returned marking is written in: a format id, or for a scheme that declares surfaces, a <c>surface/view</c> address or a view id. Omitted, the scheme's default format, or for a scheme that declares surfaces, each surface the result writes in its default for the marking's role, or the one default that writes every other surface's scope beside its own, alone. A named output is written alone. It selects output only and never narrows what may be read.</param>
     /// <param name="inputFormat">Optional name for what the text is read as: a format id, or for a scheme that declares surfaces, a view id, a <c>surface/view</c> address, or one of a view's forms. Omitted, recognition works it out and reports the view or format it read the text as in <see cref="RecognitionResult.InputFormat"/>.</param>
-    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Empty or absent, the whole stands alone.</param>
+    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Absent, the marking is judged on its own. A list, even an empty one, makes it the whole of the document those parts belong to, so the document's own whole requirements apply too.</param>
     /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> judges the input as a portion of the given whole marking. Omitted, the input is judged as a whole marking.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying what validate answers.</returns>
@@ -457,10 +457,20 @@ public sealed class ContextSchemeOps
     /// answers for that marking, read in the role it was found in. A scan reads
     /// a document and does not author it, so there are no fix paths; a caller
     /// that wants to correct one region processes that region.</para>
+    ///
+    /// <para><see cref="ScanResponseBody.Unmarked"/> lists the spans of
+    /// <paramref name="text"/> no part marking governs, only where the scheme
+    /// requires a part marking for the document. When the text is one piece of
+    /// a larger document, such as one field of a form, pass the markings the
+    /// rest of the document carries as <paramref name="whole"/> and
+    /// <paramref name="parts"/>. They decide whether a part marking is
+    /// required and are not scanned themselves.</para>
     /// </summary>
     /// <param name="text">Free text to scan for markings.</param>
     /// <param name="outputFormat">Optional output each match is written in: a format id, or for a scheme that declares surfaces, an output address. Omitted, each match is written as its <see cref="ScanMatch.Type"/> describes. It selects output only and never narrows what may be read.</param>
     /// <param name="inputFormat">Optional id of the format the markings in the text are written in, or for a scheme that declares surfaces, the view they are read as or one of that view's forms. Omitted, recognition works it out.</param>
+    /// <param name="whole">Optional whole marking the document carries outside <paramref name="text"/>, in any format the scheme reads a whole in. Omitted, the document has no whole outside the scanned text.</param>
+    /// <param name="parts">Optional part markings the document holds outside <paramref name="text"/>, such as those in other fields. Omitted together with <paramref name="whole"/>, the text is the whole document.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying every match found, in document order.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
@@ -468,11 +478,20 @@ public sealed class ContextSchemeOps
         string text,
         string? outputFormat = null,
         string? inputFormat = null,
+        string? whole = null,
+        IEnumerable<string>? parts = null,
         CancellationToken cancellationToken = default)
     {
         var body = new Dictionary<string, object?> { ["text"] = text };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
+        if (whole is not null || parts is not null)
+        {
+            var document = new Dictionary<string, object?>();
+            CtxPayload.PutIfSet(document, "whole", whole);
+            CtxPayload.PutIfSet(document, "parts", parts);
+            body["document"] = document;
+        }
         return await _client.CachedPostCtxAsync("scheme.scan", Route("scheme/scan"), body, ContextResultParser.ParseContextSchemeScanResult, cancellationToken).ConfigureAwait(false);
     }
 

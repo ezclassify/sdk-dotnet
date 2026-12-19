@@ -123,7 +123,7 @@ public class ContextResultParserTests
         // The contract omits defaultRenderFormat when the scheme names no default.
         var summary = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Equal("acme", summary.Id);
@@ -134,7 +134,7 @@ public class ContextResultParserTests
     public void ParseSchemeSummary_ReadsASchemeWithNoParts()
     {
         var summary = ContextResultParser.ParseSchemeSummary("""
-            {"id":"acme","version":"1.0.0","name":"Acme","hasParts":false,
+            {"id":"acme","version":"1.0.0","name":"Acme","hasParts":false,"hasWholeCategoryRequirements":false,
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
@@ -152,17 +152,38 @@ public class ContextResultParserTests
     }
 
     [Fact]
+    public void ParseSchemeSummary_ReadsWhetherTheSchemeRequiresWholeCategories()
+    {
+        var summary = ContextResultParser.ParseSchemeSummary("""
+            {"id":"acme","version":"1.0.0","name":"Acme","hasParts":true,"hasWholeCategoryRequirements":true,
+             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+            """);
+
+        Assert.True(summary.HasWholeCategoryRequirements);
+    }
+
+    [Fact]
+    public void ParseSchemeSummary_RefusesASummaryThatDoesNotStateWhetherWholeCategoriesAreRequired()
+    {
+        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeSummary("""
+            {"id":"acme","version":"1.0.0","name":"Acme","hasParts":true,
+             "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+            """));
+        Assert.Contains("hasWholeCategoryRequirements", refusal.Message);
+    }
+
+    [Fact]
     public void ParseSchemeSummary_ReadsASchemeWithoutADescription()
     {
         // A scheme document may have no description; the runtime omits the
         // member rather than answering with blank prose.
         var bare = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme",
-             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
         var described = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Null(bare.Description);
@@ -176,11 +197,11 @@ public class ContextResultParserTests
         // reports it as written, and omits it when the document declares none.
         var marked = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d","marking":"HIGH",
-             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
         var plain = ContextResultParser.ParseSchemeSummary("""
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
-             "hasParts":true,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
+             "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Equal("HIGH", marked.Marking);

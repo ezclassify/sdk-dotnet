@@ -262,9 +262,6 @@ public class ContractFidelityTests
     private static readonly Dictionary<string, string> OpaqueComponents = new()
     {
         ["GuideRuleOutcome"] = "The rendered marking or concept references a guide rule contributes; the server has already applied them.",
-        ["MatchNode"] = "The recursive guide-rule match DSL, carried through as authored rather than modeled node by node.",
-        ["RuleWhen"] = "The recursive assertion-condition DSL, carried through as authored rather than modeled node by node.",
-        ["GuideWhen"] = "The recursive guide-rule activation DSL, carried through as authored rather than modeled node by node.",
         ["CrosswalkTranslationResult"] = "The completed-or-forbidden translation union is read as JSON in this release; typing it is a cross-SDK decision.",
     };
 
