@@ -1362,7 +1362,7 @@ struct EzClassify.ScanStatus : System.IEquatable<EzClassify.ScanStatus>
   property public static EzClassify.ScanStatus ResourceLimit { get; }
 
 class sealed EzClassify.ScanUnmarkedSpan : System.IEquatable<EzClassify.ScanUnmarkedSpan>
-  ctor public .ctor(System.Int32 start, System.Int32 end)
+  ctor public .ctor(System.Int32 end, System.Int32 start)
   property public System.Int32 End { get; }
   property public System.Int32 Start { get; }
 
