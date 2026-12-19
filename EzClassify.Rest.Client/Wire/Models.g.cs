@@ -1,4 +1,4 @@
-// Code generated from json-schemas@9ede0502179673194db9c3ab613a554c9cb40341b1fa0d5f0de6a34e457a8e31 by gen.mjs@80c35e4880bbbdca0c39ebf118bcfcfad697450b3b70bbdfb836a15325488235. DO NOT EDIT.
+// Code generated from json-schemas@c4953be8bc7237b53f8bbe7608d2e6d24e935373c9c58f6e627749232bdb06d9 by gen.mjs@80c35e4880bbbdca0c39ebf118bcfcfad697450b3b70bbdfb836a15325488235. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -167,13 +167,13 @@ public sealed record Suggestion
     /// <summary>Zero-based indentation level in the returned browse order. Omitted when the result supplies no hierarchy for the suggestion.</summary>
     public int? Depth { get; set; }
 
-    /// <summary>True when this concept matches the active filter but is currently gated by the scheme's rules (a rule prerequisite is unmet, or a constraint forbids it). Gated suggestions are surfaced as non-selectable, explanatory rows so the user can see why the concept is unavailable. Only populated when the caller passes <c>includeGated: true</c> and a filter is active.</summary>
+    /// <summary>True when this concept matches the active filter but cannot sit with what the marking holds: a forbidden combination or an exclusive choice. Gated suggestions are surfaced as non-selectable, explanatory rows so the user can see why the concept is unavailable. Only populated when the caller passes <c>includeGated: true</c> and a filter is active. A requirement never gates a concept; see <c>requires</c>.</summary>
     public bool? Gated { get; set; }
 
-    /// <summary>When <c>gated</c> is true, the unmet prerequisite concept ids that would unlock this concept. Empty array when the concept is gated by a constraint with no specific prerequisite (e.g. mutual exclusion).</summary>
+    /// <summary>The concept ids choosing this concept would newly require, as a hint on the option. The concept stays selectable; once chosen, what it requires is an ordinary validation error until it is added. Omitted when choosing it would require nothing the marking does not already owe.</summary>
     public IReadOnlyList<string>? Requires { get; set; }
 
-    /// <summary>Resolved operational display (rendered marking view) for each id in <c>requires</c>, index-aligned, so the unlock row can read "add X first" with the marking rather than the raw id. <c>requires</c> stays as the machine keys.</summary>
+    /// <summary>Resolved operational display (rendered marking view) for each id in <c>requires</c>, index-aligned, so the hint can read "also needs X" with the marking rather than the raw id. <c>requires</c> stays as the machine keys.</summary>
     public IReadOnlyList<string>? RequiresDisplay { get; set; }
 
     /// <summary><c>preset</c> on a row that offers a label preset, whose <c>conceptId</c> is <c>preset:</c> followed by the preset id. A concept row leaves it unset.</summary>
