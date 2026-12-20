@@ -15,7 +15,7 @@ dotnet add package EzClassify.Rest.Client
 Start the free developer runtime. It is one container that serves the built-in Contexts, such as `capco-demo` and `cedar-valley`, over real HTTP, with no license, credentials or account.
 
 ```sh
-docker run --rm -p 3000:8080 ghcr.io/ezclassify/developer-runtime
+docker run --rm -p 3000:8080 ghcr.io/ezclassify/dev
 ```
 
 Then connect with the normal client. The Context is `cedar-valley`, version `1.0.0`, and the runtime asks for no credentials.

@@ -32,7 +32,7 @@ The [`examples/server-tour/`](examples/server-tour/) project is included in the 
 
 ```sh
 # Start the free developer runtime, then run the tour against it.
-docker run --rm -p 3000:8080 ghcr.io/ezclassify/developer-runtime
+docker run --rm -p 3000:8080 ghcr.io/ezclassify/dev
 # Context "cedar-valley", version 1.0.0, no credentials.
 # EZC_CONTEXT_ID and EZC_CONTEXT_VERSION point the tour at another Context.
 cd examples/server-tour && EZC_API_URL=http://localhost:3000 dotnet run
