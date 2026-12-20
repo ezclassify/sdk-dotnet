@@ -75,9 +75,10 @@ SECRET//REL TO USA, GBR
 granted=False
   Clearance level: granted
   NOFORN: USA nationality claim required (demo): denied
+  Foreign disclosure: USA, or named on the REL TO or DISPLAY ONLY list (demo): denied
 ```
 
-A SECRET-cleared user with a GBR nationality claim is denied a NOFORN document.
+The reader meets the clearance level. The demo policy denies access because the reader has a GBR nationality claim and the document carries NOFORN with no foreign release authorization.
 
 ## Swap to your runtime
 
