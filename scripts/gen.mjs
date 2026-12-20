@@ -175,10 +175,17 @@ function memberDocText(description) {
   return text.replace(/<\/c> ([.,:;])/g, '</c>$1').replace(/ {2,}/g, ' ').trim();
 }
 
-/** C# value types a generated member can have; every other non-nullable type is a reference. */
+function typeDoc(description) {
+  const doc = memberDocText(description);
+  if (!doc) throw new Error('A public type needs a contract description');
+  return doc;
+}
+
 const componentSchemas = readComponentSchemas(openapiText);
 const { records, tokens, bases } = namedTypes(componentSchemas);
-const VALUE_TYPES = new Set(['bool', 'double', 'int', 'JsonElement', ...tokens.keys()]);
+
+/** C# value types. Other non-nullable members need reference null checks. */
+const VALUE_TYPES = new Set(['bool', 'double', 'int', ...tokens.keys()]);
 
 /** C# keywords a member name can collide with once camel-cased into a parameter. */
 const CSHARP_KEYWORDS = new Set([
@@ -241,7 +248,7 @@ function generateRecord(className, schema) {
   read.push('    }');
   readers.push(read.join('\n'));
   const lines = [];
-  lines.push(`/// <summary>${memberDocText(schema.description)}</summary>`);
+  lines.push(`/// <summary>${typeDoc(schema.description)}</summary>`);
   lines.push(`public sealed record ${className}${bases.has(className) ? " : " + bases.get(className) : ""}`);
   lines.push('{');
   if (requiredFields.length > 0) {
@@ -280,7 +287,7 @@ function generateToken(name, schema) {
     return `    /// <summary>${summary}</summary>
     public static ${name} ${property} { get; } = new(${JSON.stringify(token)});`;
   });
-  return `/// <summary>${memberDocText(schema.description)}</summary>
+  return `/// <summary>${typeDoc(schema.description)}</summary>
 [JsonConverter(typeof(WireTokenJsonConverter<${name}>))]
 public readonly struct ${name} : IEquatable<${name}>, IWireToken<${name}>
 {
@@ -346,7 +353,7 @@ function generateUnion(name, schema) {
 ${cases.join('\n')}
             _ => throw new JsonException("Unexpected ${propertyName} for ${name}."),
         };`);
-  return `/// <summary>${memberDocText(schema.description)}</summary>
+  return `/// <summary>${typeDoc(schema.description)}</summary>
 public abstract record ${name}
 {
     private protected ${name}() { }
@@ -598,14 +605,7 @@ function shapeSource(shape) {
   return `ShapeNode.Obj(${parts.join(', ')})`;
 }
 
-/**
- * The generated table of response shapes: for every component schema reachable
- * from a success response, the members it requires and the containers it
- * holds. `ResponseCheck` walks it so a body missing a member the contract
- * requires, at any depth, is refused before a parser reads it. The table is
- * derived from the `required` lists and nothing else; no schema or member is
- * named by hand.
- */
+/** The types and required members reachable from success and error responses. */
 function emitResponseShapes(schemas) {
   const reachable = new Set();
   const visit = (schema) => {
@@ -629,8 +629,7 @@ function emitResponseShapes(schemas) {
   });
   return `
 /// <summary>
-/// The shape of every component schema a success response can carry, generated
-/// from the contract's <c>required</c> lists. <see cref="ResponseCheck"/> reads it.
+/// <see cref="ResponseCheck"/> uses this table to check response bodies.
 /// </summary>
 internal static class ResponseShapes
 {
