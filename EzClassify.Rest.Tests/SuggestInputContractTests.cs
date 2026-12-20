@@ -35,7 +35,7 @@ public class SuggestInputContractTests
         var text = Assert.Single(methods, m => m.GetParameters()[0].ParameterType == typeof(string));
         Assert.DoesNotContain(text.GetParameters(), p => p.Name == "assertions");
         Assert.Contains(text.GetParameters(), p => p.Name == "inputFormat");
-        Assert.DoesNotContain(FactsSuggest().GetParameters(), p => p.Name == "inputFormat" || p.Name == "input");
+        Assert.DoesNotContain(FactsSuggest().GetParameters(), p => p.Name == "inputFormat" || p.Name == "marking");
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public class SuggestInputContractTests
         using (client)
         {
             await SuggestFacts(Assert.IsType<ContextSchemeOps>(client.Scheme), Array.Empty<Assertion>(), "banner", "", "part", false);
-            Assert.Equal("""{"assertions":[],"outputFormat":"banner","filter":"","surface":"part","includeGated":false}""", handler.Requests[^1].Body);
+            Assert.Equal("""{"assertions":[],"outputFormat":"banner","filter":"","scope":"part","includeGated":false}""", handler.Requests[^1].Body);
             var before = handler.Requests.Count;
             await SuggestFacts(Assert.IsType<ContextSchemeOps>(client.Scheme), Array.Empty<Assertion>(), "banner", "", "part", false);
             Assert.Equal(before, handler.Requests.Count);
@@ -70,7 +70,7 @@ public class SuggestInputContractTests
         using (client)
         {
             await Assert.IsType<ContextSchemeOps>(client.Scheme).SuggestAsync("", inputFormat: "part", includeGated: false);
-            Assert.Equal("""{"input":"","inputFormat":"part","includeGated":false}""", handler.Requests[^1].Body);
+            Assert.Equal("""{"marking":"","inputFormat":"part","includeGated":false}""", handler.Requests[^1].Body);
         }
     }
 
@@ -105,25 +105,25 @@ public class SuggestInputContractTests
     [InlineData("host-label")]
     [InlineData("infer")]
     [InlineData("default")]
-    [InlineData("context")]
+    [InlineData("whole")]
     [InlineData("repair")]
     public async Task SourceLabelsStayOpenOnTheWire(string source)
     {
-        var (client, handler) = await CtxClientFactory.ConnectAsync(new() { ["/scheme/suggest"] = (HttpStatusCode.BadRequest, """{"error":"invalid_input","code":"INVALID_INPUT","detail":"fixture-refusal"}""") });
+        var (client, handler) = await CtxClientFactory.ConnectAsync(new() { ["/scheme/suggest"] = (HttpStatusCode.BadRequest, """{"message":"Invalid input.","code":"INVALID_INPUT","detail":{"reason":"fixture-refusal"}}""") });
         using (client)
         {
-            var fact = new Assertion(categoryId: "date", conceptId: "CALENDAR", confidence: Confidence.Certain, source: source) { SourceRule = "rule-1", Value = "20351231" };
+            var fact = new Assertion(categoryId: "date", conceptId: "CALENDAR", confidence: AssertionConfidence.Certain, source: source) { SourceRule = "rule-1", Value = "20351231" };
             var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => SuggestFacts(Assert.IsType<ContextSchemeOps>(client.Scheme), new[] { fact }));
             Assert.Equal(400, error.StatusCode);
             Assert.Equal("INVALID_INPUT", error.Code);
-            Assert.Equal("fixture-refusal", error.Detail);
-            Assert.Equal("""{"error":"invalid_input","code":"INVALID_INPUT","detail":"fixture-refusal"}""", error.ResponseBody);
+            Assert.Equal("fixture-refusal", error.Detail?.Reason);
+            Assert.Equal("""{"message":"Invalid input.","code":"INVALID_INPUT","detail":{"reason":"fixture-refusal"}}""", error.ResponseBody);
             using var request = JsonDocument.Parse(Assert.IsType<string>(handler.Requests[^1].Body));
             var sent = request.RootElement.GetProperty("assertions")[0];
             Assert.Equal(source, sent.GetProperty("source").GetString());
             Assert.Equal("20351231", sent.GetProperty("value").GetString());
             Assert.Equal("rule-1", sent.GetProperty("sourceRule").GetString());
-            Assert.False(request.RootElement.TryGetProperty("input", out _));
+            Assert.False(request.RootElement.TryGetProperty("marking", out _));
             Assert.False(request.RootElement.TryGetProperty("inputFormat", out _));
         }
     }

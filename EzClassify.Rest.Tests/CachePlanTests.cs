@@ -113,8 +113,8 @@ public class CachePlanTests
         var handler = new CapturingHandler(bodies);
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://null.invalid/") };
         using var client = await EzClassifyClient.ConnectAsync(http, "ez-full", "1.0.0");
-        await Assert.ThrowsAnyAsync<Exception>(() => client.Scheme!.ProcessAsync("OPEN", outputFormat: null, surface: null));
-        Assert.Equal("""{"input":"OPEN"}""", bodies.Single());
+        await Assert.ThrowsAnyAsync<Exception>(() => client.Scheme!.ProcessAsync("OPEN", outputFormat: null, scope: null));
+        Assert.Equal("""{"marking":"OPEN"}""", bodies.Single());
     }
 
     // The mutation step proves independence only if it can change a shared result.

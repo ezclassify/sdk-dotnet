@@ -11,6 +11,9 @@ namespace EzClassify;
 /// </remarks>
 public static class Utf8Offsets
 {
+    /// <summary>Reads the text between a span's UTF-8 byte offsets without normalizing it.</summary>
+    public static string Slice(string text, TextSpan span) => new Utf8OffsetMap(text).Slice(span);
+
     /// <summary>
     /// Convert a zero-based UTF-8 byte offset to a zero-based .NET string index.
     /// The offset must fall on a Unicode scalar boundary; unpaired UTF-16
@@ -54,6 +57,14 @@ public sealed class Utf8OffsetMap
         if (text is null) throw new ArgumentNullException(nameof(text));
         ValidateUtf16(text);
         _text = text;
+    }
+
+    /// <summary>Extracts a span from this map's exact source text.</summary>
+    public string Slice(TextSpan span)
+    {
+        if (span is null) throw new ArgumentNullException(nameof(span));
+        var (start, end) = ByteRangeToStringRange(span.Start, span.End);
+        return _text.Substring(start, end - start);
     }
 
     /// <summary>
@@ -121,7 +132,7 @@ public sealed class Utf8OffsetMap
         throw new ArgumentOutOfRangeException(parameterName);
     }
 
-    private static void ValidateUtf16(string text)
+    internal static void ValidateUtf16(string text)
     {
         for (var i = 0; i < text.Length; i++)
         {

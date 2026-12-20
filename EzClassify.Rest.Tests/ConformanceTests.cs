@@ -251,7 +251,7 @@ public class ConformanceTests : IDisposable
 
         JsonObject ExclusiveInput() => args.Count > 0 && args[0] is JsonArray facts
             ? Payload(("assertions", facts))
-            : Payload(("input", JsonValue.Create(StrArg(0))));
+            : Payload(("marking", JsonValue.Create(StrArg(0))));
 
         // Keep canonical options intact without overwriting an operand.
         JsonObject WithOptions(JsonObject body, int index)
@@ -281,7 +281,7 @@ public class ConformanceTests : IDisposable
                 {
                     // Process carries chosen facts alongside an empty text input, unlike
                     // validate and suggest, whose text and facts fields are exclusive.
-                    var body = Payload(("input", JsonValue.Create(StrArg(0))));
+                    var body = Payload(("marking", JsonValue.Create(StrArg(0))));
                     if (args.Count > 0 && args[0] is JsonArray facts)
                         body["assertions"] = facts.DeepClone();
                     return new($"{schemeBase}/process", WithOptions(body, 1), false);
@@ -295,7 +295,7 @@ public class ConformanceTests : IDisposable
 
             case "normalize":
                 return new($"{schemeBase}/normalize",
-                    WithOptions(Payload(("input", JsonValue.Create(StrArg(0)))), 1), false);
+                    WithOptions(Payload(("marking", JsonValue.Create(StrArg(0)))), 1), false);
 
             case "render":
                 {
@@ -314,7 +314,7 @@ public class ConformanceTests : IDisposable
                 {
                     var arr = new JsonArray();
                     foreach (var value in StrSliceArg(0)) arr.Add(JsonValue.Create(value));
-                    return new($"{schemeBase}/aggregate", WithOptions(Payload(("inputs", arr)), 1), false);
+                    return new($"{schemeBase}/aggregate", WithOptions(Payload(("markings", arr)), 1), false);
                 }
 
             case "aggregateAssertions":
@@ -338,14 +338,12 @@ public class ConformanceTests : IDisposable
                     return new($"{policyBase}/access/check", body, false);
                 }
 
-            case "evaluateGuide":
             case "evaluateMany":
+                return new($"{policyBase}/guide/evaluate", MakeObj(
+                    ("selections", args[0]?.DeepClone())), false);
+
+            case "evaluateGuide":
                 {
-                    // evaluateMany over the plan's single-guide fixtures is
-                    // equivalent to a single-guide evaluate, so both fold onto the
-                    // ctx guide/evaluate route (the same fold the client runner
-                    // uses). The guide is bound to the context; the body carries
-                    // only the guide id and the selected rules.
                     var gf = !string.IsNullOrEmpty(guideFixture) ? guideFixture : StrArg(0);
                     if (string.IsNullOrEmpty(gf) && fixture is JsonValue fv)
                         gf = fv.GetValue<string>();
@@ -355,9 +353,8 @@ public class ConformanceTests : IDisposable
                     var guideId = GuideIdFromFixture(fixtureDir, gf);
                     var selArr = new JsonArray();
                     foreach (var s in StrSliceArg(0)) selArr.Add(JsonValue.Create(s));
-                    return new($"{policyBase}/guide/evaluate", MakeObj(
-                        ("guideId", JsonValue.Create(guideId)),
-                        ("selectedRuleIds", selArr)), false);
+                    var group = MakeObj(("guideId", JsonValue.Create(guideId)), ("ruleIds", selArr));
+                    return new($"{policyBase}/guide/evaluate", MakeObj(("selections", new JsonArray(group))), false);
                 }
 
             case "guideScan":
@@ -503,9 +500,9 @@ public class ConformanceTests : IDisposable
     }
 
     /// <summary>
-    /// Pins the per-route wire names for the plans' canonical output, surface and input
+    /// Pins the per-route wire names for the plans' canonical output format, scope and input
     /// format options. Process and aggregate carry the first two as
-    /// <c>outputFormat</c> and <c>surface</c>; render sends its format as
+    /// <c>outputFormat</c> and <c>scope</c>; render sends its format as
     /// <c>outputFormat</c> too; validate and process send the input format as
     /// <c>inputFormat</c>.
     /// The replayer is keyed by the body this runner
@@ -513,8 +510,8 @@ public class ConformanceTests : IDisposable
     /// real server rejects the request.
     /// </summary>
     [Theory]
-    [InlineData("process", """[[{"categoryId":"level","conceptId":"HIGH"}],{"outputFormat":"full","surface":"alt"}]""", "outputFormat", "surface")]
-    [InlineData("aggregateAssertions", """[[[{"categoryId":"level","conceptId":"HIGH"}]],{"outputFormat":"full","surface":"alt"}]""", "outputFormat", "surface")]
+    [InlineData("process", """[[{"categoryId":"level","conceptId":"HIGH"}],{"outputFormat":"full","scope":"alt"}]""", "outputFormat", "scope")]
+    [InlineData("aggregateAssertions", """[[[{"categoryId":"level","conceptId":"HIGH"}]],{"outputFormat":"full","scope":"alt"}]""", "outputFormat", "scope")]
     [InlineData("render", """[[{"categoryId":"level","conceptId":"HIGH"}],"full"]""", "outputFormat", null)]
     [InlineData("validate", """["CONF",{"inputFormat":"full"}]""", "inputFormat", null)]
     [InlineData("process", """["CONF/PARTNERS",{"inputFormat":"full"}]""", "inputFormat", null)]
@@ -531,9 +528,9 @@ public class ConformanceTests : IDisposable
         if (surfaceKey is not null)
             Assert.Equal("alt", body[surfaceKey]?.GetValue<string>());
         var operand = method == "aggregateAssertions" ? "assertionSets"
-            : args[0] is JsonArray ? "assertions" : "input";
+            : args[0] is JsonArray ? "assertions" : "marking";
         var expected = new JsonObject { [operand] = args[0]?.DeepClone(), [formatKey] = "full" };
-        if (method == "process" && args[0] is JsonArray) expected["input"] = "";
+        if (method == "process" && args[0] is JsonArray) expected["marking"] = "";
         if (surfaceKey is not null) expected[surfaceKey] = "alt";
         Assert.True(JsonNode.DeepEquals(expected, body));
     }

@@ -120,20 +120,20 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeSummary_ReadsASchemeThatNamesNoDefaultFormat()
     {
-        // The contract omits defaultRenderFormat when the scheme names no default.
-        var summary = ContextResultParser.ParseSchemeSummary("""
+        // The contract omits defaultOutputFormat when the scheme names no default.
+        var summary = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
              "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
 
         Assert.Equal("acme", summary.Id);
-        Assert.Null(summary.DefaultRenderFormat);
+        Assert.Null(summary.DefaultOutputFormat);
     }
 
     [Fact]
     public void ParseSchemeSummary_ReadsASchemeWithNoParts()
     {
-        var summary = ContextResultParser.ParseSchemeSummary("""
+        var summary = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","hasParts":false,"hasWholeCategoryRequirements":false,
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
@@ -144,7 +144,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeSummary_RefusesASummaryThatDoesNotStateWhetherThereAreParts()
     {
-        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeSummary("""
+        var refusal = Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme",
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """));
@@ -154,7 +154,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeSummary_ReadsWhetherTheSchemeRequiresWholeCategories()
     {
-        var summary = ContextResultParser.ParseSchemeSummary("""
+        var summary = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","hasParts":true,"hasWholeCategoryRequirements":true,
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
@@ -165,7 +165,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeSummary_RefusesASummaryThatDoesNotStateWhetherWholeCategoriesAreRequired()
     {
-        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeSummary("""
+        var refusal = Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","hasParts":true,
              "referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """));
@@ -177,11 +177,11 @@ public class ContextResultParserTests
     {
         // A scheme document may have no description; the runtime omits the
         // member rather than answering with blank prose.
-        var bare = ContextResultParser.ParseSchemeSummary("""
+        var bare = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme",
              "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
-        var described = ContextResultParser.ParseSchemeSummary("""
+        var described = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
              "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
@@ -195,11 +195,11 @@ public class ContextResultParserTests
     {
         // A scheme document may carry its own whole marking; the summary
         // reports it as written, and omits it when the document declares none.
-        var marked = ContextResultParser.ParseSchemeSummary("""
+        var marked = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d","marking":"HIGH",
              "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
-        var plain = ContextResultParser.ParseSchemeSummary("""
+        var plain = ResultParser.Parse(WireReader.ReadSchemeSummary, """
             {"id":"acme","version":"1.0.0","name":"Acme","description":"d",
              "hasParts":true,"hasWholeCategoryRequirements":false,"referenceSurfaceLabel":{"singular":"Handbook","plural":"Handbooks"}}
             """);
@@ -211,7 +211,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeFormats_ReadsAFormatWithoutAGlobalSeparator()
     {
-        var formats = ContextResultParser.ParseSchemeFormats(DemoFormatsBody);
+        var formats = ResultParser.ParseList(WireReader.ReadFormatView, DemoFormatsBody);
 
         Assert.Equal(new[] { "portion", "ism" }, formats.Select(f => f.Id));
         Assert.Equal("//", formats[0].Separator);
@@ -241,7 +241,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeFormats_ReadsAffixesAndPerCategoryViews()
     {
-        var format = Assert.Single(ContextResultParser.ParseSchemeFormats("""
+        var format = Assert.Single(ResultParser.ParseList(WireReader.ReadFormatView, """
             [{"id":"list","surface":"whole","mode":"inline","categoryOrder":["level","tag"],
               "prefix":"[","suffix":"]","categoryViews":{"tag":"short"},
               "categoryEach":{"tag":{"prefix":"#"}},"syntax":{"type":"text"}}]
@@ -257,7 +257,7 @@ public class ContextResultParserTests
     [Fact]
     public void ParseSchemeFormats_RefusesAFormatMissingARequiredField()
     {
-        Assert.ThrowsAny<JsonException>(() => ContextResultParser.ParseSchemeFormats("""
+        Assert.ThrowsAny<JsonException>(() => ResultParser.ParseList(WireReader.ReadFormatView, """
             [{"id":"list","mode":"inline","categoryOrder":["level"]}]
             """));
     }
@@ -266,41 +266,39 @@ public class ContextResultParserTests
     private const string Rule = """{"artifact":{"kind":"access","id":"access-1","version":"1.0.0"},"ruleId":"rule-1","ruleDigest":"sha256:rule"}""";
 
     [Fact]
-    public void ParseAccessDecision_PreservesNestedOperandsQualifiedRuleAndModernization()
+    public void ParseAccessDecision_PreservesOutcomeQualifiedRuleAndModernization()
     {
         var json = $$"""
-            {"granted":false,"rules":[{"ruleIndex":0,"name":"membership","granted":false,"skipped":false,
-              "activation":{"matched":true,"assertions":[{"categoryId":"level","conceptId":"HIGH"}],"contextPaths":["distribution.team"]},
-              "comparisons":[{"left":{"source":"subject","path":"membership"},"operator":"contains","right":{"source":"literal","value":"HIGH"},"matched":false,"missing":["HIGH"]}],
+            {"granted":false,"rules":[{"name":"membership","outcome":"denied",
               "rule":{{Rule}},"reason":"membership required",
               "modernizedFrom":[{"conceptId":"HIGH","replacedConceptId":"OLD-HIGH","conceptDisplay":"HIGH","replacedConceptDisplay":"OLD HIGH"}]}],
              "warnings":[]}
             """;
-        var result = ResultParser.ParseAccessDecision(json);
+        var result = ResultParser.Parse(WireReader.ReadAccessDecision, json);
 
         Assert.False(result.Granted);
         Assert.Equal("rule-1", result.Rules[0].Rule.RuleId);
         var modernized = Assert.Single(result.Rules[0].ModernizedFrom!);
         Assert.Equal(("HIGH", "OLD-HIGH", "OLD HIGH"), (modernized.ConceptId, modernized.ReplacedConceptId, modernized.ReplacedConceptDisplay));
-        Assert.Equal(AccessOperandSource.Subject, result.Rules[0].Comparisons[0].Left.Source);
-        Assert.Equal("HIGH", result.Rules[0].Comparisons[0].Missing![0]!.Value.GetString());
+        Assert.Equal(AccessRuleOutcome.Denied, result.Rules[0].Outcome);
+        Assert.Equal("membership required", result.Rules[0].Reason);
     }
 
     [Fact]
     public void ParseDocumentAuditEnvelope_PreservesRequiredCategoriesAndSurfaceSpans()
     {
-        var result = ContextResultParser.ParseContextDocumentAuditResult("""
+        var result = ResultParser.Parse(WireReader.ReadContextDocumentAuditResult, """
           {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
            "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":0,"evidenceSpans":0,"guideUnits":0,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0}},
-           "result":{"whole":"HIGH\nOwner A","wholes":[{"marking":"HIGH","start":0,"end":4,"offsetEncoding":"utf-8-bytes",
-             "surfaces":[{"surface":"record","marking":"Owner A","start":15,"end":22,"offsetEncoding":"utf-8-bytes"}]}],
+           "result":{"whole":"HIGH\nOwner A","wholes":[{"marking":"HIGH","start":0,"end":4,
+             "surfaces":[{"scope":"record","marking":"Owner A","start":15,"end":22}]}],
              "wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],
              "overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:doc","guideAssessment":null,
              "markingRequirements":{"whole":true,"part":false,"wholeCategories":["owner"]},"limitations":[]}}
           """).Result;
         Assert.Equal("owner", Assert.Single(result.MarkingRequirements.WholeCategories!));
         var surface = Assert.Single(Assert.Single(result.Wholes).Surfaces!);
-        Assert.Equal("record", surface.Surface);
+        Assert.Equal("record", surface.Scope);
         Assert.Equal(15, surface.Start);
         Assert.Equal(22, surface.End);
     }
@@ -308,18 +306,18 @@ public class ContextResultParserTests
     [Fact]
     public void ParseDocumentAuditEnvelope_PreservesProjectionAndOmittedText()
     {
-        var result = ContextResultParser.ParseContextDocumentAuditResult("""
+        var result = ResultParser.Parse(WireReader.ReadContextDocumentAuditResult, """
           {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
            "responseProjection":{"profile":"standard","detailsComplete":false,"omittedFields":["/result/unmarkedSpans/0/text"],"counts":{"nominations":1,"evidenceSpans":1,"guideUnits":1,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0}},
            "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,
-             "unmarkedSpans":[{"scopeId":"unmarked-1","start":0,"end":4,"offsetEncoding":"utf-8-bytes"}],"proceduralFlags":["missing-whole"],
+             "unmarkedSpans":[{"unitId":"unmarked-1","start":0,"end":4}],"proceduralFlags":["missing-whole"],
              "overallVerdict":"procedural-gap","vocabulary":{"whole":{"singular":"banner","plural":"banners"},"part":{"singular":"portion","plural":"portions"}},"documentDigest":"sha256:doc","guideAssessment":null,"markingRequirements":{"whole":true,"part":false},"limitations":[]}}
           """);
 
         Assert.Equal("ctx", result.Resolution.ContextId);
         Assert.Equal(DocumentResponseProfile.Standard, result.ResponseProjection!.Profile);
         Assert.Null(result.Result.UnmarkedSpans[0].Text);
-        Assert.Equal("unmarked-1", result.Result.UnmarkedSpans[0].ScopeId);
+        Assert.Equal("unmarked-1", result.Result.UnmarkedSpans[0].UnitId);
         Assert.Equal("banner", result.Result.Vocabulary!["whole"].Singular);
         Assert.Equal("portions", result.Result.Vocabulary["part"].Plural);
         Assert.Contains("/result/unmarkedSpans/0/text", result.ResponseProjection.OmittedFields);
@@ -330,9 +328,9 @@ public class ContextResultParserTests
     public void ParseDocumentAudit_ReadsEachFindingsUnitAndWhetherItsMarkingCoversIt()
     {
         const string rule = """{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:rule"}""";
-        const string surface = """{"scopeId":"authority","label":"Record of authority","rendered":"Derived from: Guide, item 1","valid":true,"errors":[]}""";
+        const string surface = """{"scope":"authority","label":"Record of authority","rendered":"Derived from: Guide, item 1","valid":true,"errors":[]}""";
         const string compiled = $$"""{"assertions":[],"rendered":"MID","valid":true,"errors":[],"warnings":[],"surfaces":[{{surface}}],"basis":[{"citation":"Guide, item 1","rule":{{rule}}}],"directRules":[],"computedRules":[],"overriddenRules":[],"supportIds":[]}""";
-        var result = ContextResultParser.ParseContextDocumentAuditResult($$"""
+        var result = ResultParser.Parse(WireReader.ReadContextDocumentAuditResult, $$"""
           {"resolution":{"contextId":"ctx","requestedVersion":"latest","resolvedVersion":"1.0.0","artifacts":[]},
            "responseProjection":{"profile":"standard","detailsComplete":true,"omittedFields":[],"counts":{"nominations":1,"evidenceSpans":1,"guideUnits":1,"accessRuleResults":0,"contentRequirements":0,"contextRequirements":0} },
            "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],
@@ -341,19 +339,19 @@ public class ContextResultParserTests
                "unitCoverage":[],"determinedRequiredWhole":null,"projectedRequiredWhole":null,"determinedWholeCoverage":null,"projectedWholeCoverage":null,
                "evaluation":{"documentDigest":"sha256:doc","determinations":[],"manualSelections":[],"supportCatalog":[],"limitations":[],
                  "unresolvedFindingIds":[],"acceptedFindingIds":["f1"],"rejectedFindingIds":[],
-                 "nominations":[{"findingId":"f1","origin":"lexical","rule":{{rule}},"ruleName":"Rule","passage":{"start":0,"end":4,"offsetEncoding":"utf-8-bytes"},
-                   "evidence":[],"proposedAssertions":[],"proposedRendered":"MID","scopeId":"part-1","covered":false}],
-                 "units":[{"scopeId":"part-1","start":0,"end":4,"offsetEncoding":"utf-8-bytes","determined":{{compiled}},"projected":null}] } } } }
+                 "nominations":[{"findingId":"f1","origin":"lexical","rule":{{rule}},"ruleName":"Rule","passage":{"start":0,"end":4},
+                   "evidence":[],"proposedAssertions":[],"proposedRendered":"MID","unitId":"part-1","covered":false}],
+                 "units":[{"unitId":"part-1","start":0,"end":4,"determined":{{compiled}},"projected":null}] } } } }
           """);
 
         var evaluation = result.Result.GuideAssessment!.Evaluation!;
         var nomination = Assert.Single(evaluation.Nominations);
-        Assert.Equal("part-1", nomination.ScopeId);
+        Assert.Equal("part-1", nomination.UnitId);
         Assert.False(nomination.Covered);
         var unit = Assert.Single(evaluation.Units);
-        Assert.Equal(nomination.ScopeId, unit.ScopeId);
+        Assert.Equal(nomination.UnitId, unit.UnitId);
         var determined = unit.Determined!;
-        Assert.Equal("authority", Assert.Single(determined.Surfaces).ScopeId);
+        Assert.Equal("authority", Assert.Single(determined.Surfaces).Scope);
         Assert.Equal("r1", Assert.Single(determined.Basis).Rule.RuleId);
     }
 
@@ -361,10 +359,10 @@ public class ContextResultParserTests
     public void ParseAccessRequirements_UsesQualifiedReferences()
     {
         var json = $$"""
-          {"marking":"H","assertions":[],"assertionDisplays":[],"access":{{Artifact}},"scheme":{"kind":"scheme","id":"scheme-1","version":"1.0.0"},
+          {"marking":"H","assertions":[],"access":{{Artifact}},"scheme":{"kind":"scheme","id":"scheme-1","version":"1.0.0"},
            "appliedRules":[{{Rule}}],"rules":[],"combinedRequirementText":"membership required","combinedAttributesNeeded":["membership"],"lines":[]}
           """;
-        var result = ContextResultParser.ParseAccessRequirementsDescription(json);
+        var result = ResultParser.Parse(WireReader.ReadAccessRequirementsDescription, json);
         Assert.Equal("rule-1", result.AppliedRules[0].RuleId);
         Assert.Equal(ArtifactKind.Access, result.Access.Kind);
     }

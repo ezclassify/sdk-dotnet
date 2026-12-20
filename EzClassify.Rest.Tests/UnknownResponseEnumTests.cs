@@ -64,15 +64,15 @@ public class UnknownResponseEnumTests
         var (client, _) = await Connect("/scheme/process", Envelope("""
             {"valid":false,"rendered":"H","inputWasValid":true,"renders":{},"assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]},"notices":[],
              "assertions":[{"conceptId":"L_H","categoryId":"level","confidence":"probable","source":"parse"}],
-             "errors":[{"constraintId":"c1","message":"m"}],
+             "errors":[{"id":"e1","kind":"c1","message":"m"}],
              "warnings":[{"kind":"advisory","message":"w"}],
-             "appliedFixes":[{"ruleId":"r","action":"merge","message":"m"}],"proposedFixes":[]}
+             "appliedFixes":[{"kind":"rule","ruleId":"r","action":"merge","message":"m"}],"proposedFixes":[]}
             """));
         using (client)
         {
             var result = (await client.Scheme!.ProcessAsync("H")).Result;
 
-            Assert.Equal(new Confidence("probable"), result.Assertions[0].Confidence);
+            Assert.Equal(new AssertionConfidence("probable"), result.Assertions[0].Confidence);
             Assert.False(result.Assertions[0].Confidence.IsKnown);
             Assert.Equal("L_H", result.Assertions[0].ConceptId);
             Assert.Equal("advisory", result.Warnings[0].Kind.ToString());
@@ -85,8 +85,8 @@ public class UnknownResponseEnumTests
     public async Task UnknownValuesInANestedModelKeepTheirTokens()
     {
         var (client, _) = await Connect("/scheme/scan", Envelope("""
-            {"results":[{"marking":"H","start":0,"end":1,"role":"region","type":"t","wrapped":false,
-                "result":{"valid":true,"rendered":"H","inputWasValid":true,"assertions":[],"errors":[],"warnings":[],"appliedFixes":[],"notices":[],
+            {"results":[{"marking":"H","span":{"start":0,"end":1},"proposedFixes":[],"role":"region","defaultOutputFormat":"t","wrapped":false,
+                "validation":{"valid":true,"rendered":"H","inputWasValid":true,"assertions":[],"errors":[],"warnings":[],"appliedFixes":[],"notices":[],
                           "assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[{"output":"marking/xml","reason":"unwritable-here"}]},
                           "recognition":{"status":"settled","role":"region","unmatched":[]}}}],
              "unread":[],"unmarked":[],
@@ -103,10 +103,10 @@ public class UnknownResponseEnumTests
             Assert.Equal(1, limits.RegionsFound);
             Assert.Equal("region", scanned.Role.ToString());
             Assert.False(scanned.Role.IsKnown);
-            Assert.Equal("settled", scanned.Result.Recognition!.Status.ToString());
-            Assert.False(scanned.Result.Recognition.Status.IsKnown);
-            Assert.False(scanned.Result.Recognition.Role!.Value.IsKnown);
-            var refused = Assert.IsType<UnrepresentableOutput>(Assert.Single(scanned.Result.Assessment.Unrepresentable));
+            Assert.Equal("settled", scanned.Validation.Recognition!.Status.ToString());
+            Assert.False(scanned.Validation.Recognition.Status.IsKnown);
+            Assert.False(scanned.Validation.Recognition.Role!.Value.IsKnown);
+            var refused = Assert.IsType<UnrepresentableOutput>(Assert.Single(scanned.Validation.Assessment.Unrepresentable));
             Assert.Equal("unwritable-here", refused.Reason.ToString());
             Assert.False(refused.Reason.IsKnown);
         }
@@ -169,7 +169,7 @@ public class UnknownResponseEnumTests
             try
             {
                 await client.Scheme!.RenderAsync(
-                    new[] { new Assertion(categoryId: "level", conceptId: "L_H", confidence: Confidence.Inferred, source: "parse") });
+                    new[] { new Assertion(categoryId: "level", conceptId: "L_H", confidence: AssertionConfidence.Inferred, source: "parse") });
             }
             catch (Exception e) when (e is not ArgumentException and not InvalidOperationException)
             {

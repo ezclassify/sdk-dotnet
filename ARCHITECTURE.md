@@ -26,8 +26,8 @@ references, and packaging content.
 [`vendor/spec/openapi.yaml`](vendor/spec/openapi.yaml) and [`vendor/spec/json-schemas/`](vendor/spec/json-schemas/).
 It owns the two committed outputs named by [`vendor/spec/MANIFEST.json`](vendor/spec/MANIFEST.json):
 
-- [`EzClassify.Rest.Client/Wire/Models.g.cs`](EzClassify.Rest.Client/Wire/Models.g.cs): the schema-driven wire records
-- [`EzClassify.Rest.Client/Wire/ResponseShapes.g.cs`](EzClassify.Rest.Client/Wire/ResponseShapes.g.cs): the required-member table the parsers check
+- [`EzClassify.Rest.Client/Wire/Models.g.cs`](EzClassify.Rest.Client/Wire/Models.g.cs): the wire records, extensible tokens, discriminated variants and their readers
+- [`EzClassify.Rest.Client/Wire/ResponseShapes.g.cs`](EzClassify.Rest.Client/Wire/ResponseShapes.g.cs): the response type and required-member table
 
 Every output carries a generated ownership header. Do not edit an output
 directly; change the canonical contract or the generator and
@@ -37,9 +37,10 @@ run `make regen`. `make check-generated` is the non-mutating freshness gate.
 
 The SDK owns language-native HTTP transport and connection lifecycle in the
 [`EzClassify.Rest.Client/`](EzClassify.Rest.Client/) project directory, and thin Context operation groups over canonical
-endpoints. In its [`Wire/`](EzClassify.Rest.Client/Wire/) directory, handwritten code is the Context and document
-records, the extensible wire enums, defensive response parsers, and UTF-8 offset helpers.
-The parsers are internal; the records, the enums and the offset helpers are the public wire surface.
+endpoints. In its [`Wire/`](EzClassify.Rest.Client/Wire/) directory, handwritten code owns the response traversal, token codec, JSON reading primitives
+and UTF-8 offset helpers. OpenAPI supplies the record members and enum values.
+The public operation methods accept request arguments directly. Objects nested
+in requests, including marking documents and guide selections, are records.
 
 Parsers refuse a response that lacks any member the contract requires, at any
 depth, and tolerate optional members. What is required is not decided by hand:
@@ -48,7 +49,7 @@ depth, and tolerate optional members. What is required is not decided by hand:
 body, and a refusal is a `JsonException` whose `Path` names the missing member.
 The client's own reads of the health, discovery and binding-probe bodies run the
 same check.
-Parsers also preserve opaque engine payloads as `JsonElement`. The contract is open-response and closed-request. Each wire enum
+The contract is open-response and closed-request. Each wire enum
 is an extensible struct over its raw token (the Azure SDK extensible-enum
 pattern), so parsers keep a token this SDK does not know instead of failing, and
 a request sends it back byte for byte. Only the server rejects a request token;

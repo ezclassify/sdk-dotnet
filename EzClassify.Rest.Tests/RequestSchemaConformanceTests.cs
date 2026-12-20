@@ -36,7 +36,7 @@ public class RequestSchemaConformanceTests
     private static readonly Assertion Level = new(
         categoryId: "level",
         conceptId: "HIGH",
-        confidence: Confidence.Certain,
+        confidence: AssertionConfidence.Certain,
         source: "parse")
     {
         ReplacedConceptId = "LEGACY_HIGH",
@@ -51,7 +51,7 @@ public class RequestSchemaConformanceTests
         },
         manualSelections: Array.Empty<ManualGuideSelectionInput>());
 
-    private const string PartOf = """{ "role": "part", "partOf": { "rendered": "H//A" } }""";
+    private static MarkingInput Whole => new() { Marking = "H", Assertions = new[] { Level } };
 
     /// <summary>
     /// One case per client call that sends a body, keyed by a readable name.
@@ -64,49 +64,47 @@ public class RequestSchemaConformanceTests
         new Dictionary<string, (string, Func<EzClassifyClient, Task>)>(StringComparer.Ordinal)
         {
             ["scheme.process"] = ("scheme/process", c => c.Schemes!.Get("source").ProcessAsync(
-                "H//A", outputFormat: "banner", surface: "portion", inputFormat: "portion",
-                assertions: new[] { Level }, contextJson: PartOf, parts: new[] { "H//B" },
+                "H//A", outputFormat: "banner", scope: "portion", inputFormat: "portion",
+                assertions: new[] { Level }, role: ProcessingRole.Part, document: new MarkingDocument { Whole = Whole },
                 evaluateConditions: new[] { "when-restricted" },
                 outputs: new[] { "marking/short", "marking/long" }, suggestFor: new[] { "audience" })),
             ["scheme.explain"] = ("scheme/explain", c => c.Schemes!.Get("source").ExplainAsync(
-                "H//A", outputFormat: "banner", surface: "portion", inputFormat: "portion",
-                assertions: new[] { Level }, contextJson: PartOf, parts: new[] { "H//B" })),
+                "H//A", outputFormat: "banner", scope: "portion", inputFormat: "portion",
+                assertions: new[] { Level }, role: ProcessingRole.Part, document: new MarkingDocument { Whole = Whole })),
             ["scheme.validate"] = ("scheme/validate", c => c.Schemes!.Get("source").ValidateAsync(
-                "H//A", surface: "portion", outputFormat: "banner", inputFormat: "portion",
-                parts: new[] { "H//B" }, contextJson: PartOf)),
+                "H//A", scope: "portion", outputFormat: "banner", inputFormat: "portion",
+                role: ProcessingRole.Part, document: new MarkingDocument { Whole = Whole })),
             // Validate takes the marking as text or as facts, and each overload
             // builds its own body.
             ["scheme.validate-facts"] = ("scheme/validate", c => c.Schemes!.Get("source").ValidateAsync(
-                new[] { Level }, surface: "portion", outputFormat: "banner",
-                parts: new[] { "H//B" }, contextJson: PartOf)),
+                new[] { Level }, scope: "portion", outputFormat: "banner",
+                role: ProcessingRole.Part, document: new MarkingDocument { Whole = Whole })),
             ["scheme.suggest"] = ("scheme/suggest", c => c.Schemes!.Get("source").SuggestAsync(
-                "H//", outputFormat: "banner", filter: "aud", surface: "portion", inputFormat: "portion",
+                "H//", outputFormat: "banner", filter: "aud", scope: "portion", inputFormat: "portion",
                 includeGated: true)),
             ["scheme.suggest-facts"] = ("scheme/suggest", c => c.Schemes!.Get("source").SuggestAsync(
-                new[] { Level }, outputFormat: "banner", filter: "aud", surface: "portion", includeGated: true)),
+                new[] { Level }, outputFormat: "banner", filter: "aud", scope: "portion", includeGated: true)),
             ["scheme.suggest-for-categories"] = ("scheme/suggest-for-categories", c => c.Schemes!.Get("source").SuggestForCategoriesAsync(
-                new[] { Level }, new[] { "level", "audience" }, outputFormat: "banner", surface: "portion")),
+                new[] { Level }, new[] { "level", "audience" }, outputFormat: "banner", scope: "portion")),
             ["scheme.aggregate"] = ("scheme/aggregate", c => c.Schemes!.Get("source").AggregateAsync(
-                new[] { "H", "L" }, outputFormat: "banner", surface: "portion", inputFormat: "portion", contextJson: PartOf)),
+                new[] { "H", "L" }, outputFormat: "banner", scope: "portion", inputFormat: "portion", role: ProcessingRole.Part, document: new AggregateDocument { Whole = Whole })),
             ["scheme.aggregate-assertions"] = ("scheme/aggregate", c => c.Schemes!.Get("source").AggregateAssertionsAsync(
-                new[] { new[] { Level } }, outputFormat: "banner", surface: "portion", contextJson: PartOf)),
+                new[] { new[] { Level } }, outputFormat: "banner", scope: "portion", role: ProcessingRole.Part, document: new AggregateDocument { Whole = Whole })),
             ["scheme.scan"] = ("scheme/scan", c => c.Schemes!.Get("source").ScanAsync(
-                "text H text", outputFormat: "banner", inputFormat: "portion", whole: "H", parts: new[] { "(H)" })),
+                "text H text", outputFormat: "banner", inputFormat: "portion", document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "H" }, Parts = new[] { "(H)" } })),
             ["scheme.render"] = ("scheme/render", c => c.Schemes!.Get("source").RenderAsync(
                 new[] { Level }, outputFormat: "banner", preservation: RenderPreservation.Full)),
-            ["scheme.check-coverage"] = ("scheme/check-coverage", c => c.Schemes!.Get("source").CheckCoverageAsync(
-                new[] { "L" }, "H", outputFormat: "banner", inputFormat: "portion")),
+            ["scheme.check-coverage"] = ("scheme/check-coverage", c => c.Schemes!.Get("source").CheckCoverageAsync("H", new[] { "L" }, outputFormat: "banner", inputFormat: "portion")),
             ["scheme.diff"] = ("scheme/diff", c => c.Schemes!.Get("source").DiffAsync("H", "L", inputFormat: "portion")),
             ["scheme.notices"] = ("scheme/notices", c => c.Schemes!.Get("source").NoticesAsync(new[] { Level })),
             ["scheme.apply-preset"] = ("scheme/apply-preset", c => c.Schemes!.Get("source").ApplyPresetAsync(
                 "default-label", outputFormat: "banner")),
             ["guide.scan"] = ("guide/scan", c => c.Guide!.ScanAsync("secret text", guideId: "g1")),
-            ["guide.evaluate"] = ("guide/evaluate", c => c.Guide!.EvaluateAsync("g1", new[] { "r1" })),
-            ["guide.evaluateMany"] = ("guide/evaluate", c => c.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: "g1", ruleId: "r1") })),
+            ["guide.evaluate"] = ("guide/evaluate", c => c.Guide!.EvaluateAsync(new[] { new GuideSelection("g1", new[] { "r1" }) })),
             ["access.check"] = ("access/check", c => c.Access!.CheckAsync(
-                new[] { Level }, """{ "clearance": "high" }""", contextJson: """{ "orgs": ["org-1"] }""")),
-            ["access.check-by-marking"] = ("access/check", c => c.Access!.CheckByMarkingAsync(
-                "H", """{ "clearance": "high" }""", contextJson: """{ "orgs": ["org-1"] }""")),
+                new[] { Level }, """{ "clearance": "high" }""", environmentJson: """{ "orgs": ["org-1"] }""")),
+            ["access.check-by-marking"] = ("access/check", c => c.Access!.CheckAsync(
+                "H", """{ "clearance": "high" }""", environmentJson: """{ "orgs": ["org-1"] }""")),
             ["access.describe-requirements"] = ("access/describe-requirements", c => c.Access!.DescribeRequirementsAsync(
                 "H", new[] { Level })),
             ["crosswalk.translate-marking"] = ("crosswalk/translate", c => c.Crosswalk!.TranslateAsync("cw-1", "H")),
@@ -321,12 +319,12 @@ public class RequestSchemaConformanceTests
     // failure modes it exists for: an undeclared field, and a missing required one.
 
     [Theory]
-    [InlineData("scheme/process", """{ "input": "H", "note": "kept" }""", "note")]
-    [InlineData("scheme/explain", """{ "input": "H", "outputs": ["marking/short"] }""", "outputs")]
-    [InlineData("scheme/explain", """{ "input": "H", "suggestFor": ["audience"] }""", "suggestFor")]
-    [InlineData("scheme/validate", """{ "input": "H", "note": "kept" }""", "note")]
-    [InlineData("scheme/suggest", """{ "input": "H", "note": "kept" }""", "note")]
-    [InlineData("scheme/aggregate", """{ "inputs": ["H"], "note": "kept" }""", "note")]
+    [InlineData("scheme/process", """{ "marking": "H", "note": "kept" }""", "note")]
+    [InlineData("scheme/explain", """{ "marking": "H", "outputs": ["marking/short"] }""", "outputs")]
+    [InlineData("scheme/explain", """{ "marking": "H", "suggestFor": ["audience"] }""", "suggestFor")]
+    [InlineData("scheme/validate", """{ "marking": "H", "note": "kept" }""", "note")]
+    [InlineData("scheme/suggest", """{ "marking": "H", "note": "kept" }""", "note")]
+    [InlineData("scheme/aggregate", """{ "markings": ["H"], "note": "kept" }""", "note")]
     [InlineData("scheme/diff", """{ "a": "H", "b": "L", "note": "kept" }""", "note")]
     [InlineData("scheme/scan", """{ "text": "H", "note": "kept" }""", "note")]
     [InlineData("scheme/render", """{ "assertions": [], "note": "kept" }""", "note")]
@@ -340,8 +338,8 @@ public class RequestSchemaConformanceTests
     [Fact]
     public void Validator_RejectsMissingRequiredFieldAndWrongType()
     {
-        var missing = Spec.Value.Validate("post", "/v1/ctx/{ctxId}/{version}/scheme/process", JsonNode.Parse("""{ "surface": "portion" }"""));
-        Assert.Contains(missing, e => e.Contains("'input'", StringComparison.Ordinal));
+        var missing = Spec.Value.Validate("post", "/v1/ctx/{ctxId}/{version}/scheme/process", JsonNode.Parse("""{ "scope": "portion" }"""));
+        Assert.Contains(missing, e => e.Contains("'assertions'", StringComparison.Ordinal));
 
         var wrongType = Spec.Value.Validate("post", "/v1/ctx/{ctxId}/{version}/scheme/render",
             JsonNode.Parse("""{ "assertions": [ { "categoryId": "level", "conceptId": "HIGH", "confidence": "sure", "source": "parse" } ] }"""));
@@ -368,7 +366,7 @@ public class RequestSchemaConformanceTests
         // fields must count as declared, or a missing overload goes unnoticed.
         var declared = Spec.Value.DeclaredProperties("post", RoutePrefix + "scheme/aggregate");
         Assert.Superset(
-            new HashSet<string>(StringComparer.Ordinal) { "inputs", "assertionSets", "context", "surface" },
+            new HashSet<string>(StringComparer.Ordinal) { "markings", "assertionSets", "role", "document", "scope" },
             declared);
     }
 
@@ -376,7 +374,7 @@ public class RequestSchemaConformanceTests
     public void Validator_AcceptsACurrentBody()
     {
         var errors = Spec.Value.Validate("post", "/v1/ctx/{ctxId}/{version}/scheme/process",
-            JsonNode.Parse("""{ "input": "H", "inputFormat": "portion", "outputFormat": "banner", "surface": "portion" }"""));
+            JsonNode.Parse("""{ "marking": "H", "inputFormat": "portion", "outputFormat": "banner", "scope": "portion" }"""));
         Assert.Empty(errors);
     }
 }
@@ -595,6 +593,25 @@ internal sealed class OpenApiRequestSchemas
                     if (value is JsonArray array)
                         for (var i = 0; i < array.Count; i++)
                             Check(array[i], argument!, $"{at}[{i}]", errors);
+                    break;
+                case "dependentRequired":
+                    if (value is JsonObject supplied)
+                    {
+                        foreach (var (trigger, members) in argument!.AsObject())
+                        {
+                            if (!supplied.ContainsKey(trigger)) continue;
+                            foreach (var member in members!.AsArray())
+                            {
+                                var dependency = member!.GetValue<string>();
+                                if (!supplied.ContainsKey(dependency))
+                                    errors.Add($"{at}: '{trigger}' requires '{dependency}'");
+                            }
+                        }
+                    }
+                    break;
+                case "not":
+                    if (Passes(value, argument!, at))
+                        errors.Add($"{at}: value matches a forbidden shape");
                     break;
                 case "anyOf":
                     var branches = argument!.AsArray();

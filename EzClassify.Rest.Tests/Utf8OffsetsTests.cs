@@ -31,6 +31,18 @@ public class Utf8OffsetsTests
     }
 
     [Fact]
+    public void NestedSpansUseEachFieldsExactUtf8Bytes()
+    {
+        const string text = "é(\U0001F600e\u0301) B";
+        var region = Utf8Offsets.Slice(text, new TextSpan(2, 11));
+        Assert.Equal("(\U0001F600e\u0301)", region);
+        var offsets = new Utf8OffsetMap(region);
+        Assert.Equal("\U0001F600", offsets.Slice(new TextSpan(1, 5)));
+        Assert.Equal("e\u0301", offsets.Slice(new TextSpan(5, 8)));
+        Assert.Throws<ArgumentException>(() => offsets.Slice(new TextSpan(2, 5)));
+    }
+
+    [Fact]
     public void ByteRange_EndInsideAScalar_IsRejected()
     {
         // Byte 9 lands in the middle of the four-byte scalar that starts at 8.

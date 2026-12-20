@@ -76,13 +76,13 @@ public class ContextResponseCacheTests
     // A deployment running authentication answers an unauthenticated request with
     // this constant 404, so it refuses the caller as surely as a 401 does.
     [Theory]
-    [InlineData("""{"error":"not_found"}""", 2)]
-    [InlineData("""{ "error" : "not_found" }""", 2)]
+    [InlineData("""{"code":"NOT_FOUND","message":"Not found."}""", 2)]
+    [InlineData("""{ "message" : "Not found.", "code" : "NOT_FOUND" }""", 2)]
     // A not-found that names what is missing is about the resource, not the caller.
-    [InlineData("""{"error":"not_found","detail":"unknown preset"}""", 1)]
-    [InlineData("""{"detail":"unknown preset","error":"not_found"}""", 1)]
+    [InlineData("""{"code":"NOT_FOUND","message":"Unknown preset.","detail":{"resource":{"kind":"preset","id":"unknown"}}}""", 1)]
+    [InlineData("""{"detail":{"resource":{"kind":"preset","id":"unknown"}},"message":"Not found.","code":"NOT_FOUND"}""", 1)]
     [InlineData("""{"error":"no_recording"}""", 1)]
-    [InlineData("""{"error":["not_found"]}""", 1)]
+    [InlineData("""{"code":["NOT_FOUND"],"message":"Not found."}""", 1)]
     [InlineData("""["not_found"]""", 1)]
     [InlineData("not json", 1)]
     [InlineData("", 1)]
@@ -162,7 +162,7 @@ public class ContextResponseCacheTests
         return (http, calls);
     }
 
-    private static readonly Assertion Stated = new(categoryId: "level", conceptId: "HIGH", confidence: Confidence.Certain, source: "stated");
+    private static readonly Assertion Stated = new(categoryId: "level", conceptId: "HIGH", confidence: AssertionConfidence.Certain, source: "stated");
 
     /// <summary>
     /// One variation per request field of the three marking calls. Each changes
@@ -172,12 +172,12 @@ public class ContextResponseCacheTests
     public static TheoryData<string, string> FieldVariations() => new()
     {
         { "process", "outputs" }, { "process", "suggestFor" }, { "process", "outputFormat" },
-        { "process", "inputFormat" }, { "process", "assertions" }, { "process", "surface" },
-        { "process", "parts" }, { "process", "context" },
-        { "validate", "outputFormat" }, { "validate", "inputFormat" }, { "validate", "surface" },
-        { "validate", "parts" }, { "validate", "context" },
+        { "process", "inputFormat" }, { "process", "assertions" }, { "process", "scope" },
+        { "process", "parts" }, { "process", "role" },
+        { "validate", "outputFormat" }, { "validate", "inputFormat" }, { "validate", "scope" },
+        { "validate", "parts" }, { "validate", "role" },
         { "explain", "outputFormat" }, { "explain", "inputFormat" }, { "explain", "assertions" },
-        { "explain", "surface" }, { "explain", "parts" }, { "explain", "context" },
+        { "explain", "scope" }, { "explain", "parts" }, { "explain", "role" },
     };
 
     private static Task Call(EzClassifyClient client, string operation, string? field) => operation switch
@@ -185,28 +185,28 @@ public class ContextResponseCacheTests
         "process" => client.Scheme!.ProcessAsync(
             "H",
             outputFormat: field == "outputFormat" ? "marking/long" : null,
-            surface: field == "surface" ? "marking" : null,
+            scope: field == "scope" ? "marking" : null,
             inputFormat: field == "inputFormat" ? "long" : null,
             assertions: field == "assertions" ? new[] { Stated } : null,
-            contextJson: field == "context" ? """{"role":"part"}""" : null,
-            parts: field == "parts" ? new[] { "(H)" } : null,
+            role: field == "role" ? ProcessingRole.Part : null,
+            document: field == "parts" ? new MarkingDocument { Parts = new[] { "(H)" } } : null,
             outputs: field == "outputs" ? new[] { "marking/short" } : null,
             suggestFor: field == "suggestFor" ? new[] { "audience" } : null),
         "validate" => client.Scheme!.ValidateAsync(
             "H",
-            surface: field == "surface" ? "marking" : null,
+            scope: field == "scope" ? "marking" : null,
             outputFormat: field == "outputFormat" ? "marking/long" : null,
             inputFormat: field == "inputFormat" ? "long" : null,
-            parts: field == "parts" ? new[] { "(H)" } : null,
-            contextJson: field == "context" ? """{"role":"part"}""" : null),
+            document: field == "parts" ? new MarkingDocument { Parts = new[] { "(H)" } } : null,
+            role: field == "role" ? ProcessingRole.Part : null),
         "explain" => client.Scheme!.ExplainAsync(
             "H",
             outputFormat: field == "outputFormat" ? "marking/long" : null,
-            surface: field == "surface" ? "marking" : null,
+            scope: field == "scope" ? "marking" : null,
             inputFormat: field == "inputFormat" ? "long" : null,
             assertions: field == "assertions" ? new[] { Stated } : null,
-            contextJson: field == "context" ? """{"role":"part"}""" : null,
-            parts: field == "parts" ? new[] { "(H)" } : null),
+            role: field == "role" ? ProcessingRole.Part : null,
+            document: field == "parts" ? new MarkingDocument { Parts = new[] { "(H)" } } : null),
         _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, null),
     };
 

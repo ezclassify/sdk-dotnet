@@ -110,10 +110,11 @@ public class DocumentSemanticConformanceTests
             var replay = await ReplayThroughPublicSurfaceAsync(
                 context, contractCase["operation"]!.GetValue<string>(), recipe, canonicalOutput);
 
-            AssertCanonicalSubset(NormalizeCanonicalOutput(canonicalOutput), replay.Output, requestId + ".output");
-            AssertPublicRequestPreservesCanonicalPayload(contractCase["operation"]!.GetValue<string>(), recipe, replay.Request, requestId);
+            AssertCanonicalSubset(canonicalOutput, replay.Output, requestId + ".output");
+            if (recipe.ContainsKey("invalidInputRecipes")) Assert.Null(replay.Request);
+            else AssertPublicRequestPreservesCanonicalPayload(contractCase["operation"]!.GetValue<string>(), recipe, replay.Request!, requestId);
             foreach (var assertion in contractCase["assertions"]!.AsArray())
-                AssertSemanticAssertion(replay.Output, assertion!.AsObject(), requestId, canonicalOutput.ContainsKey("error"));
+                AssertSemanticAssertion(replay.Output, assertion!.AsObject(), requestId);
         }
     }
 
@@ -192,10 +193,24 @@ public class DocumentSemanticConformanceTests
         }
         catch (EzClassifyClientException exception)
         {
-            output = PublicErrorFrom(exception);
+            if (recipe.ContainsKey("invalidInputRecipes"))
+            {
+                Assert.Null(exception.StatusCode);
+                Assert.Null(exception.ResponseBody);
+                Assert.Null(exception.RequestId);
+            }
+            output = new JsonObject
+            {
+                ["error"] = new JsonObject
+                {
+                    ["message"] = exception.Message,
+                    ["code"] = exception.Code,
+                    ["detail"] = ToWireNode(exception.Detail),
+                },
+            };
         }
-        handler.AssertExpectedRoutes();
-        return new SemanticReplay(handler.OperationRequest!, output);
+        handler.AssertExpectedRoutes(recipe.ContainsKey("invalidInputRecipes"));
+        return new SemanticReplay(handler.OperationRequest, output);
     }
 
     private static async Task<ContextAccessRequirementsResult> ReplayRequirementsAsync(ContextAccessOps access, JsonObject recipe)
@@ -212,41 +227,14 @@ public class DocumentSemanticConformanceTests
         if (canonicalOutput["error"] is not JsonObject error)
             return new HttpResponseSpec(HttpStatusCode.OK, canonicalOutput.ToJsonString());
 
-        var detail = error["detail"]!.GetValue<string>();
-        var code = error["code"]!.GetValue<string>();
-        var status = detail.StartsWith("stale-", StringComparison.Ordinal) ? HttpStatusCode.Conflict
-            : code == "NO_ACCESS_POLICY" ? HttpStatusCode.UnprocessableEntity
-            : HttpStatusCode.BadRequest;
-        // The semantic recorder stores a local error DTO. REST uses the frozen
-        // flat error body that EzClassifyClientException exposes to .NET callers.
-        return new HttpResponseSpec(status, new JsonObject
+        var status = error["code"]!.GetValue<string>() switch
         {
-            ["error"] = error["message"]!.GetValue<string>(),
-            ["code"] = code,
-            ["detail"] = detail,
-        }.ToJsonString());
-    }
-
-    private static JsonObject PublicErrorFrom(EzClassifyClientException exception)
-    {
-        var body = JsonNode.Parse(exception.ResponseBody ?? "{}") as JsonObject;
-        return new JsonObject
-        {
-            ["error"] = body?["error"]?.GetValue<string>() ?? exception.Message,
-            ["code"] = exception.Code,
-            ["detail"] = exception.Detail,
+            "INVALID_INPUT" => HttpStatusCode.BadRequest,
+            "CONFLICT" => HttpStatusCode.Conflict,
+            "MISSING_COMPONENT" => HttpStatusCode.UnprocessableEntity,
+            var code => throw new Xunit.Sdk.XunitException($"Unexpected semantic refusal {code}"),
         };
-    }
-
-    private static JsonObject NormalizeCanonicalOutput(JsonObject output)
-    {
-        if (output["error"] is not JsonObject error) return output;
-        return new JsonObject
-        {
-            ["error"] = error["message"]!.GetValue<string>(),
-            ["code"] = error["code"]!.GetValue<string>(),
-            ["detail"] = error["detail"]!.GetValue<string>(),
-        };
+        return new HttpResponseSpec(status, error.ToJsonString());
     }
 
     private static void AssertPublicRequestPreservesCanonicalPayload(string operation, JsonObject recipe, JsonNode request, string requestId)
@@ -264,10 +252,9 @@ public class DocumentSemanticConformanceTests
         AssertCanonicalSubset(expected, request, requestId + ".request");
     }
 
-    private static void AssertSemanticAssertion(JsonNode output, JsonObject assertion, string requestId, bool isPublicError)
+    private static void AssertSemanticAssertion(JsonNode output, JsonObject assertion, string requestId)
     {
         var path = assertion["path"]!.GetValue<string>();
-        if (isPublicError && path.StartsWith("error.", StringComparison.Ordinal)) path = path[6..];
         var matches = ResolvePath(output, path).ToList();
         switch (assertion["operator"]!.GetValue<string>())
         {
@@ -453,7 +440,7 @@ public class DocumentSemanticConformanceTests
         return new Assertion(
             categoryId: assertion["categoryId"]!.GetValue<string>(),
             conceptId: assertion["conceptId"]!.GetValue<string>(),
-            confidence: assertion["confidence"] is JsonValue confidence ? Confidence.Parse(confidence.GetValue<string>()) : Confidence.Certain,
+            confidence: assertion["confidence"] is JsonValue confidence ? AssertionConfidence.Parse(confidence.GetValue<string>()) : AssertionConfidence.Certain,
             source: assertion["source"] is JsonValue source ? source.GetValue<string>() : "semantic-conformance")
         {
             Value = OptionalString(assertion, "value"),
@@ -615,7 +602,7 @@ public class DocumentSemanticConformanceTests
         throw new DirectoryNotFoundException("Cannot locate EzClassify.sln");
     }
 
-    private sealed record SemanticReplay(JsonNode Request, JsonNode Output);
+    private sealed record SemanticReplay(JsonNode? Request, JsonNode Output);
 
     /// <summary>The Context a replayed request is sent to.</summary>
     private sealed record SemanticContext(string Id, string Version)
@@ -661,9 +648,9 @@ public class DocumentSemanticConformanceTests
             throw new Xunit.Sdk.XunitException($"Unexpected semantic replay route: {path}");
         }
 
-        public void AssertExpectedRoutes()
+        public void AssertExpectedRoutes(bool refusedLocally)
         {
-            Assert.Equal(new[] { _context.Path, _operationPath }, _requestPaths);
+            Assert.Equal(refusedLocally ? new[] { _context.Path } : new[] { _context.Path, _operationPath }, _requestPaths);
         }
 
         private HttpResponseMessage WithVersion(HttpResponseMessage response)

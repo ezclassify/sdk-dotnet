@@ -16,7 +16,7 @@ if (JSON.stringify(manifest.generatedPaths) !== JSON.stringify(expectedGenerated
   errors.push('vendor/spec/MANIFEST.json must name exactly the two canonical generated C# outputs.');
 }
 
-const declarationPattern = /^\s*public\s+(?:(?:sealed|readonly)\s+)*(?:record(?:\s+(?:class|struct))?|enum|struct)\s+([A-Za-z_]\w*)/gm;
+const declarationPattern = /^\s*public\s+(?:(?:abstract|sealed|readonly)\s+)*(?:record(?:\s+(?:class|struct))?|enum|struct)\s+([A-Za-z_]\w*)/gm;
 const classPattern = /^\s*public\s+(?:(?:sealed|static|abstract|partial|readonly)\s+)*(?:class|struct)\s+([A-Za-z_]\w*)/gm;
 const owners = new Map();
 for (const relative of expectedGenerated) {

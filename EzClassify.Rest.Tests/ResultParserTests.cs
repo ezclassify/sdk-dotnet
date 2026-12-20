@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xunit;
 
 namespace EzClassify.Tests;
@@ -21,9 +22,9 @@ public class ResultParserTests
                 "status": "partial",
                 "inputFormat": "marking/banner",
                 "role": "whole",
-                "surface": "marking",
-                "unmatched": [{ "start": 3, "end": 4, "text": "?" }],
-                "corrections": [{ "start": 0, "end": 2, "original": "hi", "replacement": "H", "reason": "alias" }]
+                "scope": "marking",
+                "unmatched": [{"span":{"start":3,"end":4},"text": "?" }],
+                "corrections": [{"span":{"start":0,"end":2},"original": "hi", "replacement": "H", "reason": "alias" }]
               },
               "inputWasValid": true,
               "assertions": [
@@ -38,7 +39,7 @@ public class ResultParserTests
               ]
             }
             """;
-        var result = ResultParser.ParseProcessResult(json);
+        var result = ResultParser.Parse(WireReader.ReadProcessResult, json);
         Assert.True(result.Valid);
         Assert.Equal("H", result.Rendered);
         Assert.Equal("(H)", result.Renders["part"].Rendered);
@@ -46,8 +47,8 @@ public class ResultParserTests
         Assert.Equal(RecognitionStatus.Partial, result.Recognition!.Status);
         // For a scheme that declares surfaces, the view the text was read as.
         Assert.Equal("marking/banner", result.Recognition.InputFormat);
-        Assert.Equal(StructuralRole.Whole, result.Recognition.Role);
-        Assert.Equal("marking", result.Recognition.Surface);
+        Assert.Equal(ProcessingRole.Whole, result.Recognition.Role);
+        Assert.Equal("marking", result.Recognition.Scope);
         Assert.Equal("?", Assert.Single(result.Recognition.Unmatched).Text);
         Assert.Equal(RecognitionCorrectionReason.Alias, Assert.Single(result.Recognition.Corrections).Reason);
         Assert.Equal("A&B", result.Renders["banner"].Assessment.Emitted[0].Value);
@@ -57,7 +58,7 @@ public class ResultParserTests
         Assert.Single(result.Notices);
         Assert.Equal("LEVEL_HIGH", result.Notices[0].ConceptId);
         Assert.Equal("Level High", result.Notices[0].ConceptName);
-        Assert.Equal("handling", result.Notices[0].Type);
+        Assert.Equal("handling", result.Notices[0].Type.ToWire());
         Assert.Equal("Handle per policy", result.Notices[0].Text);
         Assert.True(result.Notices[0].Required);
     }
@@ -67,36 +68,31 @@ public class ResultParserTests
     {
         const string json = """
             {
-              "suggestions": [
-                { "conceptId": "LEVEL_HIGH", "label": "H", "categoryId": "level", "description": "Level High", "group": "Level", "name": "Level High", "views": { "default": "H" }, "order": 3, "selected": false }
+              "suggestions":[{"kind":"concept","conceptId": "LEVEL_HIGH", "label": "H", "categoryId": "level", "description": "Level High", "group": "Level", "name": "Level High", "views": { "default": "H" }, "order": 3, "selected": false }
               ],
               "warnings": []
             }
             """;
-        var suggestions = ResultParser.ParseSuggestions(json);
+        var suggestions = ResultParser.Parse(WireReader.ReadSuggestResult, json).Suggestions;
         Assert.Single(suggestions);
-        Assert.Equal("LEVEL_HIGH", suggestions[0].ConceptId);
-        Assert.Equal("H", suggestions[0].Label);
+        Assert.Equal("LEVEL_HIGH", Assert.IsType<ConceptSuggestion>(suggestions[0]).ConceptId);
+        Assert.Equal("H", Assert.IsType<ConceptSuggestion>(suggestions[0]).Label);
     }
 
     [Fact]
-    public void ParseAggregateResult_PreservesIntersectionBeforeFallback()
+    public void ParseAggregateResult_ExplainsTheCategoryResult()
     {
-        var result = ResultParser.ParseAggregateResult("""
+        var result = ResultParser.Parse(WireReader.ReadAggregateResult, """
             {
               "valid":true, "rendered":"LOCAL", "assertions":[], "errors":[], "warnings":[],
               "appliedFixes":[], "proposedFixes":[], "notices":[],
-              "explanations":[{"operation":"intersect", "category":"release",
-                "reason":"No common recipients.", "intersection":[], "fallbackApplied":"LOCAL",
-                "pipelineId":"distribution", "step":2}]
+              "explanations":[{"categoryId":"release", "reason":"No common recipients.", "concepts":["LOCAL"]}]
             }
             """);
         var decision = Assert.Single(result.Explanations!);
-        Assert.Empty(decision.Intersection!);
-        Assert.Equal("LOCAL", decision.FallbackApplied);
+        Assert.Equal("release", decision.CategoryId);
+        Assert.Equal("LOCAL", Assert.Single(decision.Concepts!));
         Assert.Equal("No common recipients.", decision.Reason);
-        Assert.Equal("distribution", decision.PipelineId);
-        Assert.Equal(2, decision.Step);
     }
 
     [Fact]
@@ -118,7 +114,7 @@ public class ResultParserTests
               ]
             }
             """;
-        var result = ResultParser.ParseAggregateResult(json);
+        var result = ResultParser.Parse(WireReader.ReadAggregateResult, json);
         Assert.True(result.Valid);
         Assert.Equal("H", result.Rendered);
         Assert.Single(result.Assertions);
@@ -134,17 +130,16 @@ public class ResultParserTests
             {
               "granted": true,
               "rules": [
-                { "name": "Level Check", "granted": true, "skipped": false, "ruleIndex": 0,
-                  "activation":{"matched":true,"assertions":[],"contextPaths":[]}, "comparisons":[],
+                { "name": "Level Check", "outcome":"granted",
                   "rule":{"artifact":{"kind":"access","id":"a","version":"1.0.0"},"ruleId":"rule-1","ruleDigest":"sha256:r"} }
               ],
               "warnings": []
             }
             """;
-        var decision = ResultParser.ParseAccessDecision(json);
+        var decision = ResultParser.Parse(WireReader.ReadAccessDecision, json);
         Assert.True(decision.Granted);
         Assert.Single(decision.Rules);
-        Assert.True(decision.Rules[0].Granted);
+        Assert.Equal(AccessRuleOutcome.Granted, decision.Rules[0].Outcome);
         Assert.Equal("rule-1", decision.Rules[0].Rule.RuleId);
     }
 
@@ -154,17 +149,67 @@ public class ResultParserTests
         const string json = """
             [
               {
-                "rule": { "id": "rule-1", "name": "Sensitivity Rule", "outcome": {} },
+                "rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"rule-1","ruleDigest":"sha256:rule-1"},"name":"Sensitivity Rule","outcome":{},
                 "matchedKeywords": ["confidential"],
-                "spans": [{ "start": 5, "end": 16, "keyword": "confidential" }],
+                "spans": [{"span":{"start":5,"end":16},"label": "confidential" }],
                 "guideId": "guide-1"
               }
             ]
             """;
-        var results = ResultParser.ParseGuideScanResults(json);
+        var results = ResultParser.ParseList(WireReader.ReadGuideScanResult, json);
         Assert.Single(results);
-        Assert.Equal("rule-1", results[0].Rule.Id);
+        Assert.Equal("rule-1", results[0].Rule.RuleId);
         Assert.Contains("confidential", results[0].MatchedKeywords);
         Assert.Equal("guide-1", results[0].GuideId);
+    }
+
+    [Fact]
+    public void UnreadMarksDistinguishAnUnevaluatedMarkFromAnEvaluatedMark()
+    {
+        var marks = ResultParser.ParseList(WireReader.ReadUnreadMark, """
+            [
+              {"text":"(X)","span":{"start":0,"end":3},"inner":"X","proposedFixes":[],"leading":true},
+              {"text":"(Y)","span":{"start":3,"end":6},"inner":"Y","errors":[],"proposedFixes":[],"leading":false},
+              {"text":"(Z)","span":{"start":6,"end":9},"inner":"Z","leading":false,
+               "errors":[{"id":"e1","kind":"unmatched-token","message":"Unknown Z."}],
+               "proposedFixes":[{"resolves":["e1"],"rendered":"H","message":"Choose H.",
+                                 "adds":[],"keeps":[],"removes":[]}]}
+            ]
+            """);
+
+        Assert.Null(marks[0].Errors);
+        Assert.Empty(marks[1].Errors!);
+        var error = Assert.Single(marks[2].Errors!);
+        Assert.Equal(error.Id, Assert.Single(Assert.Single(marks[2].ProposedFixes).Resolves));
+    }
+
+    [Fact]
+    public void SuggestionKindIdentifiesTheOperationForEachRow()
+    {
+        var result = ResultParser.Parse(WireReader.ReadSuggestResult, """
+            {"warnings":[],"suggestions":[
+                {"kind":"concept","categoryId":"level","conceptId":"A","group":"Level","label":"A",
+                 "name":"A","description":"","views":{},"selected":false,"order":2},
+                {"kind":"preset","presetId":"staff","label":"Staff","name":"Staff","description":"","group":"Staff"}
+            ]}
+            """);
+        Assert.Equal(2, Assert.IsType<ConceptSuggestion>(result.Suggestions[0]).Order);
+        Assert.Equal("staff", Assert.IsType<PresetSuggestion>(result.Suggestions[1]).PresetId);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public void DenialsMustExplainTheDecision(string? reason)
+    {
+        var body = JsonSerializer.Serialize(new
+        {
+            outcome = "denied",
+            rule = new { artifact = new { kind = "access", id = "a", version = "1.0.0" }, ruleId = "r", ruleDigest = "hash" },
+            name = "Access",
+            reason,
+        });
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadAccessRuleResult, body));
     }
 }

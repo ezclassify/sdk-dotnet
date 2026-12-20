@@ -13,9 +13,8 @@ namespace EzClassify.Tests;
 /// OpenAPI document declares for it.
 /// </summary>
 /// <remarks>
-/// Many of these records are hand-written and read by hand parsers, so
-/// regenerating from a new spec cannot add a field to them and
-/// no other gate notices when the contract grows. This test fails when a
+/// This test checks the compiled records independently of the generator.
+/// It fails when a
 /// record lacks a property its contract shape declares, carries one the
 /// contract does not, or disagrees with the contract about whether a scalar
 /// may be absent: a non-nullable property for an optional field would make the
@@ -34,21 +33,12 @@ public class ContractFidelityTests
     /// </summary>
     private static readonly Dictionary<string, string> ContractSource = new()
     {
-        ["CoverageReport"] = "CheckCoverageResult",
-        ["ScanMatch"] = "ScanResult",
-        ["SchemeView"] = "SchemeViewResponse",
-        ["SchemeViewCategory"] = "SchemeViewResponse/properties/categories/items",
-        ["GuideView"] = "GuideViewResponse",
-        ["GuideViewCategory"] = "GuideViewResponse/properties/categories/items",
-        ["UnmarkedSpan"] = "DocumentUnmarkedSpan",
-        ["AuditWhole"] = "DocumentWholeOccurrence",
-        ["AuditPart"] = "DocumentPartAssessment",
-        ["SchemeContextFormats"] = "SchemeSummary/properties/contextFormats",
-        // The OpenAPI component named ConceptRef is the guide-side reference
-        // (id, category, value). The .NET ConceptRef is the fix reference.
-        ["ConceptRef"] = "FixConceptReference",
-        ["ContextComponentRef"] = "CtxComponentDescriptor",
-        ["ContextDescription"] = "CtxDescribeResponseBody",
+        ["SchemeViewCategory"] = "SchemeStructuralView/properties/categories/items",
+        ["GuideViewCategory"] = "GuideStructuralView/properties/categories/items",
+        ["SchemeRoleFormats"] = "SchemeSummary/properties/roleFormats",
+        ["ConceptTextInput"] = "ConceptView/properties/textInput",
+        ["AggregateDocument"] = "ContextSchemeAggregateRequest/properties/document",
+        ["ErrorResource"] = "ErrorDetail/properties/resource",
     };
 
     /// <summary>Contract properties a record deliberately does not carry, keyed by record and wire name.</summary>
@@ -68,10 +58,6 @@ public class ContractFidelityTests
     /// </summary>
     private static readonly Dictionary<(string Record, string Wire), string> Requiredness = new()
     {
-        [("ContextDocumentAuditResult", "responseProjection")] = DocumentProjection,
-        [("ContextDocumentDecisionResult", "responseProjection")] = DocumentProjection,
-        [("Term", "singular")] = TolerantWord,
-        [("Term", "plural")] = TolerantWord,
     };
 
     /// <summary>
@@ -81,12 +67,6 @@ public class ContractFidelityTests
     private static readonly Dictionary<(string Record, string Wire), string> Representation = new()
     {
     };
-
-    private const string DocumentProjection =
-        "The contract declares responseProjection present only for document operations, and this is a document operation result, so the parser requires it.";
-
-    private const string TolerantWord =
-        "Read by the tolerant vocabulary reader, where an absent word is an empty string rather than a failure.";
 
     [Fact]
     public void EveryContractRecordCarriesTheShapeItsSchemaDeclares()
@@ -248,11 +228,11 @@ public class ContractFidelityTests
     public void TypeCheck_ReportsTheRecordOfAnotherInlineObject()
     {
         var schemas = LoadSchemas();
-        var categories = PropertySchema(schemas, Resolve(schemas, "GuideViewResponse")!, "categories");
+        var categories = PropertySchema(schemas, Resolve(schemas, "GuideStructuralView")!, "categories");
         Assert.Equal(
-            "holds items that is the record SchemeViewCategory, which models SchemeViewResponse/properties/categories/items, not GuideViewResponse/properties/categories/items",
-            TypeProblem(schemas, ComponentRecords(), categories, typeof(IReadOnlyList<SchemeViewCategory>), "GuideViewResponse/properties/categories"));
-        Assert.Null(TypeProblem(schemas, ComponentRecords(), categories, typeof(IReadOnlyList<GuideViewCategory>), "GuideViewResponse/properties/categories"));
+            "holds items that is the record SchemeViewCategory, which models SchemeStructuralView/properties/categories/items, not GuideStructuralView/properties/categories/items",
+            TypeProblem(schemas, ComponentRecords(), categories, typeof(IReadOnlyList<SchemeViewCategory>), "GuideStructuralView/properties/categories"));
+        Assert.Null(TypeProblem(schemas, ComponentRecords(), categories, typeof(IReadOnlyList<GuideViewCategory>), "GuideStructuralView/properties/categories"));
     }
 
     /// <summary>
@@ -261,8 +241,6 @@ public class ContractFidelityTests
     /// </summary>
     private static readonly Dictionary<string, string> OpaqueComponents = new()
     {
-        ["GuideRuleOutcome"] = "The rendered marking or concept references a guide rule contributes; the server has already applied them.",
-        ["CrosswalkTranslationResult"] = "The completed-or-forbidden translation union is read as JSON in this release; typing it is a cross-SDK decision.",
     };
 
     /// <summary>
@@ -589,10 +567,10 @@ public class ContractFidelityTests
 
     // Records the client declares for its own options and results, which have no
     // contract component.
-    private static readonly HashSet<Type> ClientOwnedRecords = new() { typeof(PingResult), typeof(ContextCacheOptions) };
+    private static readonly HashSet<Type> ClientOwnedRecords = new() { typeof(ContextCacheOptions) };
 
     private static IEnumerable<Type> ContractRecords() =>
-        typeof(CoverageReport).Assembly.GetExportedTypes()
+        typeof(CheckCoverageResult).Assembly.GetExportedTypes()
             .Where(type => type.Namespace == "EzClassify" && type.GetMethod("<Clone>$") is not null)
             .Where(type => !ClientOwnedRecords.Contains(type))
             .OrderBy(type => type.Name, StringComparer.Ordinal);

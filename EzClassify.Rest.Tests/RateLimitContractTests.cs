@@ -34,8 +34,9 @@ public class RateLimitContractTests
 
         var response = Spec.ComponentResponse("TooManyRequests");
         Assert.NotNull(response["headers"]!["Retry-After"]);
-        var body = Spec.ComponentSchema("RateLimitError");
-        Assert.Contains("retryAfter", body["required"]!.AsArray().Select(name => name!.GetValue<string>()));
+        var body = Spec.ComponentSchema("ErrorResponse");
+        Assert.Equal("RATE_LIMITED", body["if"]!["properties"]!["code"]!["const"]!.GetValue<string>());
+        Assert.Contains("retryAfter", body["then"]!["required"]!.AsArray().Select(name => name!.GetValue<string>()));
     }
 
     [Fact]
@@ -117,10 +118,10 @@ public class RateLimitContractTests
     }
 
     [Theory]
-    [InlineData("""{"error":"Too Many Requests","retryAfter":-3}""")]
-    [InlineData("""{"error":"Too Many Requests","retryAfter":1e300}""")]
-    [InlineData("""{"error":"Too Many Requests","retryAfter":"soon"}""")]
-    [InlineData("""{"error":"Too Many Requests"}""")]
+    [InlineData("""{"message":"Too many requests.","code":"RATE_LIMITED","retryAfter":-3}""")]
+    [InlineData("""{"message":"Too many requests.","code":"RATE_LIMITED","retryAfter":1e300}""")]
+    [InlineData("""{"message":"Too many requests.","code":"RATE_LIMITED","retryAfter":"soon"}""")]
+    [InlineData("""{"message":"Too many requests.","code":"RATE_LIMITED"}""")]
     [InlineData("not json")]
     public async Task ABodyThatNamesNoUsableWait_LeavesItNull(string body)
     {
@@ -137,14 +138,14 @@ public class RateLimitContractTests
     public async Task AnAnswerThatAsksForNoWait_LeavesItNull()
     {
         var handler = new StubHandler(
-            HttpStatusCode.BadRequest, """{"error":"invalid_input","code":"INVALID_INPUT","detail":"query: verbose"}""");
+            HttpStatusCode.BadRequest, """{"message":"Invalid input.","code":"INVALID_INPUT","detail":{"parameter":"verbose"}}""");
         using var client = Client(handler);
 
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
 
         Assert.Equal(400, error.StatusCode);
         Assert.Equal("INVALID_INPUT", error.Code);
-        Assert.Equal("query: verbose", error.Detail);
+        Assert.Equal("verbose", error.Detail?.Parameter);
         Assert.Null(error.RetryAfter);
     }
 
@@ -153,7 +154,7 @@ public class RateLimitContractTests
     [Fact]
     public async Task ABusyAnswer_ReportsTheHeaderWait()
     {
-        var handler = new StubHandler(HttpStatusCode.ServiceUnavailable, """{"error":"busy","retryAfter":99}""");
+        var handler = new StubHandler(HttpStatusCode.ServiceUnavailable, """{"message":"Busy.","code":"UNAVAILABLE","retryAfter":99}""");
         handler.Configure = response => response.Headers.RetryAfter = new RetryConditionHeaderValue(TimeSpan.FromSeconds(5));
         using var client = Client(handler);
 
@@ -166,7 +167,7 @@ public class RateLimitContractTests
     [Fact]
     public async Task ABusyAnswerWithoutTheHeader_IgnoresABodyWait()
     {
-        using var client = Client(new StubHandler(HttpStatusCode.ServiceUnavailable, """{"error":"busy","retryAfter":99}"""));
+        using var client = Client(new StubHandler(HttpStatusCode.ServiceUnavailable, """{"message":"Busy.","code":"UNAVAILABLE","retryAfter":99}"""));
 
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
 

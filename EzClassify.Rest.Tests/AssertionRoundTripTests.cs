@@ -41,7 +41,7 @@ public class AssertionRoundTripTests
                  "assertions":[
                    {"conceptId":"L_H","categoryId":"level","confidence":"probable","source":"parse"},
                    {"conceptId":"A_X","categoryId":"audience","confidence":"Needs-Review","source":"parse"},
-                   {"conceptId":"A_Y","categoryId":"audience","confidence":"inferred","source":"inference"}]}
+                   {"conceptId":"A_Y","categoryId":"audience","confidence":"inferred","source":"infer","sourceCode":"tier-child-requires-parent"}]}
                 """)),
             ["/scheme/aggregate"] = (HttpStatusCode.OK, Envelope(
                 """{"valid":true,"rendered":"H","assertions":[],"errors":[],"warnings":[],"appliedFixes":[],"proposedFixes":[],"notices":[]}""")),
@@ -62,6 +62,7 @@ public class AssertionRoundTripTests
                 Assert.Equal("Needs-Review", set[1]!["confidence"]!.GetValue<string>());
                 // Negative control: a value this SDK knows goes out unchanged too.
                 Assert.Equal("inferred", set[2]!["confidence"]!.GetValue<string>());
+                Assert.Equal("tier-child-requires-parent", set[2]!["sourceCode"]!.GetValue<string>());
             }
         }
     }
@@ -78,7 +79,7 @@ public class AssertionRoundTripTests
         var assertion = new Assertion(
             categoryId: "level",
             conceptId: "LEVEL_HIGH",
-            confidence: Confidence.Repaired,
+            confidence: AssertionConfidence.Repaired,
             source: "repair")
         {
             ReplacedConceptId = "LEVEL_OLD",
@@ -112,7 +113,7 @@ public class AssertionRoundTripTests
         using (client)
         {
             await client.Access!.CheckAsync(
-                new[] { new Assertion(categoryId: "level", conceptId: "LEVEL_HIGH", confidence: Confidence.Certain, source: "parse") }, """{"clearance":"high"}""");
+                new[] { new Assertion(categoryId: "level", conceptId: "LEVEL_HIGH", confidence: AssertionConfidence.Certain, source: "parse") }, """{"clearance":"high"}""");
 
             var sent = SentBody(handler, "/access/check")["assertions"]![0]!;
             var expected = JsonNode.Parse(

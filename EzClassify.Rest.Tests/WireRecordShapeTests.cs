@@ -78,21 +78,21 @@ public class WireRecordShapeTests
     [Fact]
     public void ARecordIsBuiltFromItsRequiredMembersAndLeavesOptionalMembersNull()
     {
-        var assertion = new Assertion("level", "CONFIDENTIAL", Confidence.Certain, "user");
+        var assertion = new Assertion("level", "CONFIDENTIAL", AssertionConfidence.Certain, "user");
 
         Assert.Equal("level", assertion.CategoryId);
         Assert.Null(assertion.Value);
-        Assert.Equal(assertion, new Assertion("level", "CONFIDENTIAL", Confidence.Certain, "user"));
+        Assert.Equal(assertion, new Assertion("level", "CONFIDENTIAL", AssertionConfidence.Certain, "user"));
 
         assertion.Value = "x";
         Assert.Equal("x", assertion.Value);
-        Assert.NotEqual(assertion, new Assertion("level", "CONFIDENTIAL", Confidence.Certain, "user"));
+        Assert.NotEqual(assertion, new Assertion("level", "CONFIDENTIAL", AssertionConfidence.Certain, "user"));
     }
 
     [Fact]
     public void ARecordRefusesNullForARequiredReferenceMember()
     {
-        var thrown = Assert.Throws<ArgumentNullException>(() => new Assertion("level", null!, Confidence.Certain, "user"));
+        var thrown = Assert.Throws<ArgumentNullException>(() => new Assertion("level", null!, AssertionConfidence.Certain, "user"));
         Assert.Equal("conceptId", thrown.ParamName);
     }
 

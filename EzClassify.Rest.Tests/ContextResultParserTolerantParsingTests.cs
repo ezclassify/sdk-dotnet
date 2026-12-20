@@ -9,11 +9,11 @@ public class ContextResultParserTolerantParsingTests
     [Fact]
     public void SchemeView_ReadsItsVocabularyOverrides()
     {
-        var view = ContextResultParser.ParseSchemeView("""
+        var view = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","categories":[],"uncategorized":[],
            "vocabulary":{"whole":{"singular":"banner","plural":"banners"}}}
           """);
-        var bare = ContextResultParser.ParseSchemeView("""
+        var bare = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","categories":[],"uncategorized":[]}
           """);
 
@@ -24,7 +24,7 @@ public class ContextResultParserTolerantParsingTests
     [Fact]
     public void SchemeView_RefusesAConceptWhosePositionIsNotANumber()
     {
-        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseSchemeView("""
+        var refusal = Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","categories":[],
            "uncategorized":[{"id":"H","name":"High","views":{"default":"H"},"aliases":[],"categories":[],"parents":[],"position":"first"}]}
           """));
@@ -34,10 +34,10 @@ public class ContextResultParserTolerantParsingTests
     [Fact]
     public void SchemeView_ReportsTheDocumentsOverallMarking()
     {
-        var marked = ContextResultParser.ParseSchemeView("""
+        var marked = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","marking":"UNCLASSIFIED","categories":[],"uncategorized":[]}
           """);
-        var unmarked = ContextResultParser.ParseSchemeView("""
+        var unmarked = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","categories":[],"uncategorized":[]}
           """);
 
@@ -48,10 +48,10 @@ public class ContextResultParserTolerantParsingTests
     [Fact]
     public void GuideView_ReportsTheDocumentsOverallMarking()
     {
-        var marked = ContextResultParser.ParseGuideView("""
+        var marked = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
           {"id":"g","name":"Guide","description":"","marking":"UNCLASSIFIED","categories":[],"uncategorized":[]}
           """);
-        var unmarked = ContextResultParser.ParseGuideView("""
+        var unmarked = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
           {"id":"g","name":"Guide","description":"","categories":[],"uncategorized":[]}
           """);
 
@@ -62,16 +62,16 @@ public class ContextResultParserTolerantParsingTests
     [Fact]
     public void GuideView_ReadsEachRuleRow()
     {
-        var view = ContextResultParser.ParseGuideView("""
+        var view = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
           {"id":"g","name":"Guide","description":"","uncategorized":[],
-           "categories":[{"id":"net","label":"Network","items":[{"id":"r2","name":"Topology","outcomeText":"SENSITIVE","isComputed":true,
-             "whenText":"r1 is active","matcherLabels":["CIDR block"],"dependsOn":["r1"],"dependsOnNames":["Addresses"],
-             "overrides":[],"overrideNames":[]}]}]}
+           "categories":[{"id":"net","label":"Network","items":[{"rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r2","ruleDigest":"sha256:r2"},"name":"Topology","outcomeText":"SENSITIVE","isComputed":true,
+             "whenText":"r1 is active","matcherLabels":["CIDR block"],"dependsOn":[{"rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},"name":"Addresses"}],
+             "overrides":[]}]}]}
           """);
 
         var rule = Assert.Single(Assert.Single(view.Categories).Items);
-        Assert.Equal(("r2", "SENSITIVE", true, "r1 is active"), (rule.Id, rule.OutcomeText, rule.IsComputed, rule.WhenText));
-        Assert.Equal(new[] { "Addresses" }, rule.DependsOnNames);
+        Assert.Equal(("r2", "SENSITIVE", true, "r1 is active"), (rule.Rule.RuleId, rule.OutcomeText, rule.IsComputed, rule.WhenText));
+        Assert.Equal(new[] { "Addresses" }, rule.DependsOn.Select(link => link.Name));
         Assert.Equal(new[] { "CIDR block" }, rule.MatcherLabels);
     }
 
@@ -82,27 +82,27 @@ public class ContextResultParserTolerantParsingTests
           {"stage":"infer","action":"added","detail":"d","conceptId":"B","conceptName":"Bravo","categoryId":"share","ruleId":"r1"}
           """);
         using var inference = JsonDocument.Parse("""{"ruleId":"r1","conceptId":"B","conceptName":"Bravo","explanation":"e"}""");
-        var notices = ContextResultParser.ParseNotices("""
+        var notices = ResultParser.ParseList(WireReader.ReadNotice, """
           [{"conceptId":"B","conceptName":"Bravo","type":"handling","text":"t","required":true,"views":{"ism":"BR"}}]
           """);
 
-        var parsedEntry = ResultParser.ParseTraceEntry(entry.RootElement);
+        var parsedEntry = ResultParser.Parse(WireReader.ReadTraceEntry, entry.RootElement);
         Assert.Equal("Bravo", parsedEntry.ConceptName);
         Assert.Equal("share", parsedEntry.CategoryId);
-        Assert.Equal("Bravo", ResultParser.ParseTraceInference(inference.RootElement).ConceptName);
+        Assert.Equal("Bravo", ResultParser.Parse(WireReader.ReadTraceInference, inference.RootElement).ConceptName);
         Assert.Equal("BR", Assert.Single(notices).Views!["ism"]);
     }
 
     [Fact]
     public void CoverageReport_ReadsExcessAndRefusalsBesideMissing()
     {
-        var report = ContextResultParser.ParseCoverageReport("""
+        var report = ResultParser.Parse(WireReader.ReadCheckCoverageResult, """
           {"covered":false,
            "missing":[],"missingLabels":[],
            "excess":[{"conceptId":"ALPHA","categoryId":"share","confidence":"certain","source":"parse"},
                      {"conceptId":"CHARLIE","categoryId":"share","confidence":"certain","source":"parse"}],
            "excessLabels":["ALPHA","CHARLIE"],
-           "refusals":[{"constraintId":"rollup-refused:share","message":"Share cannot be combined."}],
+           "refusals":[{"id":"e1","kind":"rollup-refused:share","message":"Share cannot be combined."}],
            "rendered":"LOW//BRAVO",
            "fieldTheServerAddedLater":{"any":"shape"}}
           """);
@@ -113,13 +113,13 @@ public class ContextResultParserTolerantParsingTests
         Assert.All(report.Excess, a => Assert.Equal("share", a.CategoryId));
         Assert.Equal(new[] { "ALPHA", "CHARLIE" }, report.ExcessLabels);
         var refusal = Assert.Single(report.Refusals!);
-        Assert.Equal("rollup-refused:share", refusal.ConstraintId);
+        Assert.Equal("rollup-refused:share", refusal.Kind);
     }
 
     [Fact]
     public void CoverageReport_AbsentRefusalsStayNull()
     {
-        var report = ContextResultParser.ParseCoverageReport("""
+        var report = ResultParser.Parse(WireReader.ReadCheckCoverageResult, """
           {"covered":true,"missing":[],"missingLabels":[],"excess":[],"excessLabels":[],"rendered":"LOW"}
           """);
 
@@ -137,7 +137,7 @@ public class ContextResultParserTolerantParsingTests
            "result":{"whole":null,"wholes":[],"wholeValidation":null,"parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}}
           """;
 
-        Assert.ThrowsAny<JsonException>(() => ContextResultParser.ParseContextDocumentAuditResult(audit));
+        Assert.ThrowsAny<JsonException>(() => ResultParser.Parse(WireReader.ReadContextDocumentAuditResult, audit));
     }
 
     [Fact]
@@ -145,11 +145,11 @@ public class ContextResultParserTolerantParsingTests
     {
         var json = """
           {"whole":null,"wholes":[],"wholeValidation":null,
-           "parts":[{"marking":"LOW","start":0,"end":3,"offsetEncoding":"utf-8-bytes","scopeId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
+           "parts":[{"marking":"LOW","start":0,"end":3,"unitId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
            "wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
 
-        var result = ContextResultParser.ParseDocumentAuditReport(json);
+        var result = ResultParser.Parse(WireReader.ReadDocumentAuditReport, json);
 
         Assert.Null(result.Parts[0].Text);
     }
@@ -160,7 +160,7 @@ public class ContextResultParserTolerantParsingTests
         var withAppliedFixes = """
           {"whole":"LOW","wholes":[],
            "wholeValidation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":false,"errors":[],"proposedFixes":[],"rendered":"LOW",
-             "appliedFixes":[{"ruleId":"reorder-1","action":"reorder","message":"non-canonical token order"}]},
+             "appliedFixes":[{"kind":"rule","ruleId":"reorder-1","action":"reorder","message":"non-canonical token order"}]},
            "parts":[],"wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"pass",
            "vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,
            "markingRequirements":{"whole":false,"part":false},"limitations":[]}
@@ -173,19 +173,19 @@ public class ContextResultParserTolerantParsingTests
            "markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
 
-        var withFixes = ContextResultParser.ParseDocumentAuditReport(withAppliedFixes).WholeValidation;
+        var withFixes = ResultParser.Parse(WireReader.ReadDocumentAuditReport, withAppliedFixes).WholeValidation;
         Assert.NotNull(withFixes);
         Assert.False(withFixes!.InputWasValid);
         var change = Assert.Single(withFixes.AppliedFixes);
         Assert.Equal("reorder-1", change.RuleId);
-        Assert.Equal(FixAction.Reorder, change.Action);
+        Assert.Equal(ChangeAction.Reorder, change.Action);
         Assert.Equal("non-canonical token order", change.Message);
-        Assert.Null(change.Add);
-        Assert.Null(change.Remove);
+        Assert.Null(change.Adds);
+        Assert.Null(change.Removes);
 
         // Required on the wire, and sent empty when the engine changed nothing: an
         // absent list is a malformed answer, not an empty one.
-        var refusal = Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(withoutAppliedFixes));
+        var refusal = Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, withoutAppliedFixes));
         Assert.Equal("$.wholeValidation.appliedFixes", refusal.Path);
     }
 
@@ -201,7 +201,7 @@ public class ContextResultParserTolerantParsingTests
            "vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,
            "markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, json));
     }
 
     [Fact]
@@ -214,13 +214,13 @@ public class ContextResultParserTolerantParsingTests
            "vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,
            "markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, json));
     }
 
     [Fact]
     public void RequiredCorrectnessField_MissingThrows()
     {
-        Assert.ThrowsAny<JsonException>(() => ResultParser.ParseAccessDecision("""{"granted":true,"rules":[{"name":"r"}]}"""));
+        Assert.ThrowsAny<JsonException>(() => ResultParser.Parse(WireReader.ReadAccessDecision, """{"granted":true,"rules":[{"name":"r"}]}"""));
     }
 
 }
@@ -241,7 +241,7 @@ public class ContextResultParserRequiredFieldTests
     {
         var json = $$"""{"resolution":{{Resolution}}}""";
 
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseContextSchemeProcessResult(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadContextSchemeProcessResult, json));
     }
 
     [Fact]
@@ -249,7 +249,7 @@ public class ContextResultParserRequiredFieldTests
     {
         var json = """{"result":{"rendered":"LOW","valid":true}}""";
 
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseContextSchemeProcessResult(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadContextSchemeProcessResult, json));
     }
 
     [Fact]
@@ -257,11 +257,11 @@ public class ContextResultParserRequiredFieldTests
     {
         var json = """
           {"whole":null,"wholes":[],"wholeValidation":null,
-           "parts":[{"marking":"LOW","offsetEncoding":"utf-8-bytes","scopeId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
+           "parts":[{"marking":"LOW","unitId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
            "wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
 
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, json));
     }
 
     [Fact]
@@ -269,11 +269,11 @@ public class ContextResultParserRequiredFieldTests
     {
         var json = """
           {"whole":null,"wholes":[],"wholeValidation":null,
-           "parts":[{"marking":"LOW","start":"0","end":3,"offsetEncoding":"utf-8-bytes","scopeId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
+           "parts":[{"marking":"LOW","start":"0","end":3,"unitId":"part-1","validation":{"assertions":[],"recognition":{"status":"complete","unmatched":[]},"valid":true,"inputWasValid":true,"errors":[],"proposedFixes":[],"appliedFixes":[],"rendered":"LOW"}}],
            "wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"overallVerdict":"pass","vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
 
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, json));
     }
 
     [Fact]
@@ -284,6 +284,6 @@ public class ContextResultParserRequiredFieldTests
            "wholeCoversParts":null,"unmarkedSpans":[],"proceduralFlags":[],"vocabulary":null,"documentDigest":"sha256:d","guideAssessment":null,"markingRequirements":{"whole":false,"part":false},"limitations":[]}
           """;
 
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseDocumentAuditReport(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadDocumentAuditReport, json));
     }
 }

@@ -144,6 +144,6 @@ public class LiveServerSmokeTests
                 actor));
         Assert.Equal(400, refusal.StatusCode);
         Assert.Equal("INVALID_INPUT", refusal.Code);
-        Assert.Equal("unknown-finding", refusal.Detail);
+        Assert.Equal("unknown-finding", refusal.Detail?.Reason);
     }
 }

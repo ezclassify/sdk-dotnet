@@ -8,28 +8,24 @@ using System.Threading.Tasks;
 
 namespace EzClassify;
 
-/// <summary>Response from <see cref="EzClassifyClient.PingAsync"/>.</summary>
-public sealed record PingResult
+/// <summary>Identifies one HTTP response from the service.</summary>
+public sealed class EzClassifyResponseEventArgs : EventArgs
 {
-    /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="engineVersion">Engine version currently running on the rest-api.</param>
-    /// <param name="engineSha">Git commit SHA of the deployed rest-api build (empty string when unavailable).</param>
-    /// <param name="gitTag">Git tag of the deployed rest-api build (empty string when unavailable).</param>
-    public PingResult(string engineVersion, string engineSha, string gitTag)
+    internal EzClassifyResponseEventArgs(string requestId, HttpMethod method, int statusCode)
     {
-        EngineVersion = engineVersion ?? throw new ArgumentNullException(nameof(engineVersion));
-        EngineSha = engineSha ?? throw new ArgumentNullException(nameof(engineSha));
-        GitTag = gitTag ?? throw new ArgumentNullException(nameof(gitTag));
+        RequestId = requestId;
+        Method = method;
+        StatusCode = statusCode;
     }
 
-    /// <summary>Engine version currently running on the rest-api.</summary>
-    public string EngineVersion { get; }
+    /// <summary>The response's <c>X-Request-Id</c> header.</summary>
+    public string RequestId { get; }
 
-    /// <summary>Git commit SHA of the deployed rest-api build (empty string when unavailable).</summary>
-    public string EngineSha { get; }
+    /// <summary>HTTP method of the request.</summary>
+    public HttpMethod Method { get; }
 
-    /// <summary>Git tag of the deployed rest-api build (empty string when unavailable).</summary>
-    public string GitTag { get; }
+    /// <summary>HTTP status of the response.</summary>
+    public int StatusCode { get; }
 }
 
 /// <summary>Controls response caching on one connected Context client; supplied when connecting and fixed for the client's lifetime.</summary>
@@ -53,7 +49,7 @@ public sealed record ContextCacheOptions
 /// var overall = (await ctx.Scheme.AggregateAsync(new[] {
 ///     "SECRET//REL TO USA, GBR, CAN", "CONFIDENTIAL//REL TO USA, GBR", "UNCLASSIFIED" })).Result;
 /// // overall.Rendered is "SECRET//REL TO USA, GBR"
-/// var decision = (await ctx.Access!.CheckByMarkingAsync(
+/// var decision = (await ctx.Access!.CheckAsync(
 ///     "SECRET//NOFORN", """{"clearance":"SECRET","nationality":"GBR"}""")).Result;
 /// // decision.Granted is false
 /// </code>
@@ -120,6 +116,13 @@ public sealed class EzClassifyClient : IDisposable
     /// calls do not contact the server. Null until a response supplies it.
     /// </summary>
     public string? ResolvedVersion => Volatile.Read(ref _resolvedVersion);
+
+    /// <summary>
+    /// Raised once per HTTP response carrying <c>X-Request-Id</c>, including refusals.
+    /// A cache hit sends no request and raises no event. Concurrent requests can
+    /// invoke the handler concurrently. The handler runs on the requesting task.
+    /// </summary>
+    public event EventHandler<EzClassifyResponseEventArgs>? ResponseReceived;
 
     /// <summary>
     /// Discard cached operation results without disconnecting this Context.
@@ -562,7 +565,7 @@ public sealed class EzClassifyClient : IDisposable
             "context.describe",
             ttl: TimeSpan.Zero,
             pinned: true,
-            async scope => ContextResultParser.ParseContextDescription(
+            async scope => ResultParser.Parse(WireReader.ReadContextDescription,
                 await SendCoreAsync(HttpMethod.Get, path, body: null, scope.Token, scope).ConfigureAwait(false)),
             cancellationToken);
     }
@@ -599,7 +602,7 @@ public sealed class EzClassifyClient : IDisposable
     {
         var json = await SendCoreAsync(HttpMethod.Get, "v1/ctx", body: null, cancellationToken)
             .ConfigureAwait(false);
-        return ReadStringList(json, "CtxListResponseBody", "contexts");
+        return ReadStringList(json, "ContextList", "contexts");
     }
 
     /// <summary>List every published version of one Context that the caller may use, highest first.</summary>
@@ -619,7 +622,7 @@ public sealed class EzClassifyClient : IDisposable
         var path = $"v1/ctx/{Uri.EscapeDataString(contextId)}";
         var json = await SendCoreAsync(HttpMethod.Get, path, body: null, cancellationToken)
             .ConfigureAwait(false);
-        return ReadStringList(json, "CtxVersionsResponseBody", "versions");
+        return ReadStringList(json, "ContextVersions", "versions");
     }
 
     // Discovery answers are a required array of strings under one member.
@@ -655,7 +658,7 @@ public sealed class EzClassifyClient : IDisposable
     internal Action<string>? DiagnosticSink { get; set; }
 
     /// <summary>
-    /// Ping the live rest-api and return its wire version, git SHA, and git tag.
+    /// Read the runtime health and the versions of its engine, OpenAPI contract and ABI.
     ///
     /// <para>On the first call, if the rest-api major.minor version differs from
     /// <see cref="EngineSpecVersion"/>, a one-time notice is written through
@@ -666,18 +669,12 @@ public sealed class EzClassifyClient : IDisposable
     /// <returns>The versions the server reports.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     /// <exception cref="JsonException">The response lacks a member the contract requires; <see cref="JsonException.Path"/> names it, such as <c>$.engineVersion</c>.</exception>
-    public async Task<PingResult> PingAsync(CancellationToken cancellationToken = default)
+    public async Task<Health> PingAsync(CancellationToken cancellationToken = default)
     {
         var responseBody = await SendCoreAsync(
             HttpMethod.Get, "v1/health", body: null, cancellationToken).ConfigureAwait(false);
 
-        using var doc = JsonDocument.Parse(responseBody);
-        var root = doc.RootElement;
-        ResponseCheck.Require("HealthResponse", root);
-        var result = new PingResult(
-            engineVersion: HealthString(root, "engineVersion"),
-            engineSha: HealthString(root, "engineSha"),
-            gitTag: HealthString(root, "gitTag"));
+        var result = ResultParser.Parse(WireReader.ReadHealth, responseBody);
 
         if (Interlocked.CompareExchange(ref _versionWarnEmitted, 1, 0) == 0)
         {
@@ -698,14 +695,6 @@ public sealed class EzClassifyClient : IDisposable
         }
 
         return result;
-    }
-
-    private static string HealthString(JsonElement root, string member)
-    {
-        var value = root.GetProperty(member);
-        if (value.ValueKind != JsonValueKind.String)
-            throw new JsonException($"Response member $.{member} must be a string.", $"$.{member}", null, null);
-        return value.GetString()!;
     }
 
     private static string MajorMinor(string version)
@@ -731,6 +720,12 @@ public sealed class EzClassifyClient : IDisposable
     internal Task<string> PostCtxAsync(string opPath, object body, CancellationToken cancellationToken)
         => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), body, cancellationToken);
 
+    private static readonly JsonSerializerOptions RequestJson = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
     private sealed class SerializedJsonBody
     {
         public SerializedJsonBody(string json) => Json = json;
@@ -742,7 +737,7 @@ public sealed class EzClassifyClient : IDisposable
         string operation, string opPath, object body, Func<string, T> parse, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var json = JsonSerializer.Serialize(body);
+        var json = JsonSerializer.Serialize(body, RequestJson);
         return CachedCtxAsync(operation, opPath, json, parse, cancellationToken,
             (token, scope) => SendCoreAsync(HttpMethod.Post, BuildCtxOpPath(opPath), new SerializedJsonBody(json), token, scope));
     }
@@ -817,7 +812,7 @@ public sealed class EzClassifyClient : IDisposable
         if (body is not null)
         {
             request.Content = new StringContent(
-                body is SerializedJsonBody serialized ? serialized.Json : JsonSerializer.Serialize(body),
+                body is SerializedJsonBody serialized ? serialized.Json : JsonSerializer.Serialize(body, RequestJson),
                 Encoding.UTF8,
                 "application/json");
         }
@@ -846,11 +841,12 @@ public sealed class EzClassifyClient : IDisposable
             var responseBody = await budget.RunAsync(token => response.Content.ReadAsStringAsync(token))
                 .ConfigureAwait(false);
             CaptureResolution(response, scope);
+            var requestId = FirstHeader(response, "X-Request-Id");
             if (!response.IsSuccessStatusCode)
             {
                 // A held answer must not outlive the server refusing this caller.
                 // A deployment running authentication refuses an unauthenticated
-                // request with a 404 carrying exactly {"error":"not_found"}, so that
+                // request with a 404 carrying a fixed body, so that
                 // body counts as a refusal too. Credentials can come from a caller's
                 // own HttpClient or handler, which this client cannot see, so the
                 // check does not depend on RestClientCredentials. A not-found that
@@ -860,10 +856,18 @@ public sealed class EzClassifyClient : IDisposable
                 {
                     _responseCache.Clear();
                 }
+                Notify();
                 throw EzClassifyClientException.FromResponse(
-                    (int)response.StatusCode, responseBody, response.Headers.RetryAfter);
+                    (int)response.StatusCode, responseBody, response.Headers.RetryAfter, requestId);
             }
+            Notify();
             return responseBody;
+
+            void Notify()
+            {
+                if (requestId is not null)
+                    ResponseReceived?.Invoke(this, new EzClassifyResponseEventArgs(requestId, method, (int)response.StatusCode));
+            }
         }
         finally
         {
@@ -882,8 +886,7 @@ public sealed class EzClassifyClient : IDisposable
     }
 
     /// <summary>
-    /// Whether <paramref name="body"/> is exactly the runtime's constant denial
-    /// body: one member, <c>error</c>, whose value is <c>not_found</c>.
+    /// A concealed refusal has exactly two fixed members in either order.
     /// </summary>
     private static bool IsDenialShapedBody(string body)
     {
@@ -893,15 +896,10 @@ public sealed class EzClassifyClient : IDisposable
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return false;
             var members = 0;
-            var denial = false;
-            foreach (var member in root.EnumerateObject())
-            {
-                members++;
-                denial = member.NameEquals("error")
-                    && member.Value.ValueKind == JsonValueKind.String
-                    && member.Value.ValueEquals("not_found");
-            }
-            return members == 1 && denial;
+            foreach (var _ in root.EnumerateObject()) members++;
+            return members == 2 &&
+                root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.ValueEquals("NOT_FOUND") &&
+                root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String && message.ValueEquals("Not found.");
         }
         catch (JsonException)
         {
@@ -961,46 +959,38 @@ public enum EzClassifyClientErrorKind
     /// <summary>A refusal with no kind of its own, a transport failure, or the client's own timeout.</summary>
     Other = 0,
 
-    /// <summary>
-    /// 400 with code <c>INVALID_INPUT</c>: the engine refused the input, the
-    /// request carried something the operation does not declare, or the body
-    /// names a key twice. <see cref="EzClassifyClientException.Detail"/> names
-    /// what, when the server can.
-    /// </summary>
+    /// <summary>The request is malformed or contains invalid input.</summary>
     InvalidInput,
 
-    /// <summary>413 with code <c>BODY_LIMIT</c>: the request body is larger than the deployment accepts. Send less.</summary>
+    /// <summary>The named resource was missing or the server concealed a refusal.</summary>
+    NotFound,
+
+    /// <summary>The endpoint does not support this HTTP method.</summary>
+    MethodNotAllowed,
+
+    /// <summary>The supplied state conflicts with the operation.</summary>
+    Conflict,
+
+    /// <summary>The body exceeded the configured size limit.</summary>
     BodyLimit,
 
-    /// <summary>
-    /// 413 with code <c>WORK_LIMIT</c>: the call reached the deployment's work
-    /// ceiling, so it was refused rather than answered with a partial result.
-    /// <see cref="EzClassifyClientException.WorkLimit"/> names the limit when
-    /// the server does. The same request gets the same answer; send less.
-    /// </summary>
+    /// <summary>The operation reached a work limit.</summary>
     WorkLimit,
 
-    /// <summary>
-    /// 503: the server is handling as many requests as the deployment allows,
-    /// or a source the Context resolves from is briefly unavailable. The same
-    /// request may succeed later; <see cref="EzClassifyClientException.RetryAfter"/>
-    /// says when, if the server named a wait.
-    /// </summary>
+    /// <summary>The Context lacks a component the operation needs.</summary>
+    MissingComponent,
+
+    /// <summary>The server limited the request rate.</summary>
+    RateLimited,
+
+    /// <summary>The service failed internally.</summary>
+    Internal,
+
+    /// <summary>The service is temporarily unavailable.</summary>
     Unavailable,
 
-    /// <summary>
-    /// 504: the request ran past the deployment's own time limit for one
-    /// request. This is the server's limit, not the client's timeout, which
-    /// raises <see cref="Other"/> with a <see cref="TimeoutException"/> inside.
-    /// </summary>
-    Deadline,
-
-    /// <summary>
-    /// 404 with code <c>guide_not_found</c>: the Context holds no guide with the
-    /// <c>guideId</c> the request named, a blank one included. It is not an
-    /// unknown Context or scheme, and it leaves every cached answer in place.
-    /// </summary>
-    GuideNotFound,
+    /// <summary>The server reached its deadline.</summary>
+    Timeout,
 }
 
 /// <summary>Thrown when the EzClassify REST API returns an error or cannot be reached.</summary>
@@ -1016,18 +1006,15 @@ public sealed class EzClassifyClientException : Exception
     public string? Code { get; }
 
     /// <summary>Stable operation-specific error detail from the response body, when supplied.</summary>
-    public string? Detail { get; }
+    public ErrorDetail? Detail { get; }
+
+    /// <summary>The request id returned by the server, absent on a local failure.</summary>
+    public string? RequestId { get; }
 
     /// <summary>Which refusal this is, for a caller that branches on it. <see cref="EzClassifyClientErrorKind.Other"/> for anything without a kind of its own.</summary>
     public EzClassifyClientErrorKind Kind { get; }
 
-    /// <summary>
-    /// The work limit a <see cref="EzClassifyClientErrorKind.WorkLimit"/> refusal
-    /// reached, read from <see cref="Detail"/>, which names it as
-    /// <c>workLimit: &lt;limit&gt;</c>. Null on every other refusal, and when the
-    /// server did not name the limit. A limit this SDK does not declare is kept
-    /// as its token; see <see cref="RecognitionLimit.IsKnown"/>.
-    /// </summary>
+    /// <summary>The limit reached by a work-limit refusal, when the server names it.</summary>
     public RecognitionLimit? WorkLimit { get; }
 
     /// <summary>
@@ -1070,8 +1057,9 @@ public sealed class EzClassifyClientException : Exception
         StatusCode = statusCode;
     }
 
-    internal EzClassifyClientException(
-        string message, int statusCode, string responseBody, string? code, string? detail, TimeSpan? retryAfter)
+    private EzClassifyClientException(
+        string message, int? statusCode, string? responseBody, string? code,
+        ErrorDetail? detail, TimeSpan? retryAfter, string? requestId)
         : base(message)
     {
         StatusCode = statusCode;
@@ -1079,78 +1067,56 @@ public sealed class EzClassifyClientException : Exception
         Code = code;
         Detail = detail;
         RetryAfter = retryAfter;
-        Kind = KindOf(statusCode, code);
-        if (Kind == EzClassifyClientErrorKind.WorkLimit) WorkLimit = WorkLimitOf(detail);
+        RequestId = requestId;
+        Kind = code switch
+        {
+            "INVALID_INPUT" => EzClassifyClientErrorKind.InvalidInput,
+            "NOT_FOUND" => EzClassifyClientErrorKind.NotFound,
+            "METHOD_NOT_ALLOWED" => EzClassifyClientErrorKind.MethodNotAllowed,
+            "CONFLICT" => EzClassifyClientErrorKind.Conflict,
+            "BODY_LIMIT" => EzClassifyClientErrorKind.BodyLimit,
+            "WORK_LIMIT" => EzClassifyClientErrorKind.WorkLimit,
+            "MISSING_COMPONENT" => EzClassifyClientErrorKind.MissingComponent,
+            "RATE_LIMITED" => EzClassifyClientErrorKind.RateLimited,
+            "INTERNAL" => EzClassifyClientErrorKind.Internal,
+            "UNAVAILABLE" => EzClassifyClientErrorKind.Unavailable,
+            "TIMEOUT" => EzClassifyClientErrorKind.Timeout,
+            _ => EzClassifyClientErrorKind.Other,
+        };
+        if (Kind == EzClassifyClientErrorKind.WorkLimit && detail?.Limit is { Length: > 0 } limit)
+            WorkLimit = new RecognitionLimit(limit);
     }
 
-    private static EzClassifyClientErrorKind KindOf(int statusCode, string? code) => (statusCode, code) switch
-    {
-        (400, "INVALID_INPUT") => EzClassifyClientErrorKind.InvalidInput,
-        (413, "BODY_LIMIT") => EzClassifyClientErrorKind.BodyLimit,
-        (413, "WORK_LIMIT") => EzClassifyClientErrorKind.WorkLimit,
-        (503, _) => EzClassifyClientErrorKind.Unavailable,
-        (504, _) => EzClassifyClientErrorKind.Deadline,
-        (404, "guide_not_found") => EzClassifyClientErrorKind.GuideNotFound,
-        _ => EzClassifyClientErrorKind.Other,
-    };
-
-    private const string WorkLimitPrefix = "workLimit: ";
-
-    // The contract writes the limit as "workLimit: <limit>" and leaves detail
-    // out when the limit is not known; anything else names no limit.
-    private static RecognitionLimit? WorkLimitOf(string? detail)
-    {
-        if (detail is null || !detail.StartsWith(WorkLimitPrefix, StringComparison.Ordinal)) return null;
-        var token = detail.Substring(WorkLimitPrefix.Length).Trim();
-        return token.Length == 0 ? null : new RecognitionLimit(token);
-    }
+    internal static EzClassifyClientException InvalidUnicode() =>
+        new("Document text is not a valid Unicode scalar sequence.", null, null, "INVALID_INPUT",
+            new ErrorDetail { Reason = "invalid-unicode", Field = "/text" }, null, null);
 
     internal static EzClassifyClientException FromResponse(
-        int statusCode, string responseBody, System.Net.Http.Headers.RetryConditionHeaderValue? retryHeader = null)
+        int statusCode, string responseBody, System.Net.Http.Headers.RetryConditionHeaderValue? retryHeader = null,
+        string? requestId = null)
     {
-        string? code = null;
-        string? detail = null;
-        TimeSpan? bodyRetryAfter = null;
+        ErrorResponse? error = null;
         try
         {
-            using var doc = JsonDocument.Parse(responseBody);
-            var root = doc.RootElement;
-            if (root.ValueKind == JsonValueKind.Object)
-            {
-                if (root.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.String) code = c.GetString();
-                if (root.TryGetProperty("detail", out var d) && d.ValueKind == JsonValueKind.String) detail = d.GetString();
-                if (root.TryGetProperty("retryAfter", out var r) && r.ValueKind == JsonValueKind.Number
-                    && r.TryGetDouble(out var seconds))
-                    bodyRetryAfter = FromSeconds(seconds);
-            }
+            error = ResultParser.Parse(WireReader.ReadErrorResponse, responseBody);
         }
-        catch (JsonException) { }
+        catch (JsonException)
+        {
+            // A proxy can return non-API errors. Preserve its status and body.
+        }
         var retryAfter = statusCode switch
         {
-            429 => FromHeader(retryHeader) ?? bodyRetryAfter,
+            429 => FromHeader(retryHeader) ?? (error?.RetryAfter is int seconds && seconds >= 0 ? TimeSpan.FromSeconds(seconds) : (TimeSpan?)null),
             503 => FromHeader(retryHeader),
             _ => null,
         };
-        // Prefer the server's own error vocabulary for the message and fall back
-        // to a short body excerpt when the server sends neither field. The full
-        // body always stays on ResponseBody so a caller logging Message keeps at
-        // most an excerpt of whatever the server echoed back.
-        var summary = (code, detail) switch
-        {
-            _ when statusCode >= 300 && statusCode < 400 =>
-                "the runtime answered with a redirect, which the client does not follow; use its final address as the base URL",
-            (not null, not null) => $"{code}: {detail}",
-            (not null, null) => code,
-            (null, not null) => detail,
-            _ => Truncate(responseBody),
-        };
+        var message = statusCode >= 300 && statusCode < 400
+            ? "The runtime answered with a redirect. Use its final address as the base URL."
+            : error?.Message ?? $"HTTP {statusCode}: {Truncate(responseBody)}";
         return new EzClassifyClientException(
-            $"REST API error {statusCode}: {summary}", statusCode, responseBody, code, detail, retryAfter);
+            message, statusCode, responseBody, error?.Code, error?.Detail, retryAfter, requestId);
     }
 
-    // The header is a delta in seconds or an HTTP-date; a date already past
-    // reads as no wait left. A negative delta, like a body value that is
-    // negative or too large for a TimeSpan, names no usable wait.
     private static TimeSpan? FromHeader(System.Net.Http.Headers.RetryConditionHeaderValue? header)
     {
         if (header is null) return null;
@@ -1162,11 +1128,6 @@ public sealed class EzClassifyClientException : Exception
         }
         return null;
     }
-
-    private static TimeSpan? FromSeconds(double seconds) =>
-        double.IsNaN(seconds) || seconds < 0 || seconds >= TimeSpan.MaxValue.TotalSeconds
-            ? null
-            : TimeSpan.FromSeconds(seconds);
 
     private const int BodyExcerptLength = 200;
 

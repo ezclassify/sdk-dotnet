@@ -12,7 +12,7 @@ namespace EzClassify;
 /// </summary>
 internal sealed class ShapeNode
 {
-    internal enum NodeKind { Ref, Obj, Arr, Map, Any }
+    internal enum NodeKind { Ref, Obj, Arr, Map, Any, String, Integer, Number, Boolean }
 
     internal NodeKind Kind { get; }
 
@@ -30,9 +30,6 @@ internal sealed class ShapeNode
 
     /// <summary>The shape of an array's items or a map's values.</summary>
     internal ShapeNode? Item { get; }
-
-    /// <summary>Whether a union also admits a scalar.</summary>
-    internal bool AcceptsScalar { get; }
 
     /// <summary>The alternatives of a union, each with the string-valued members that pick it out.</summary>
     internal IReadOnlyList<(ShapeNode Shape, (string Name, string Value)[]? Discriminators)> Alternatives { get; }
@@ -52,14 +49,18 @@ internal sealed class ShapeNode
 
     private ShapeNode(NodeKind kind, ShapeNode? item) : this(kind) => Item = item;
 
-    private ShapeNode(bool acceptsScalar, (ShapeNode, (string, string)[]?)[] alternatives) : this(NodeKind.Any)
+    private ShapeNode((ShapeNode, (string, string)[]?)[] alternatives) : this(NodeKind.Any)
     {
-        AcceptsScalar = acceptsScalar;
         Alternatives = alternatives;
     }
 
     private static string[] Split(string? names) =>
         string.IsNullOrEmpty(names) ? Array.Empty<string>() : names!.Split(' ');
+
+    internal static ShapeNode String { get; } = new(NodeKind.String);
+    internal static ShapeNode Integer { get; } = new(NodeKind.Integer);
+    internal static ShapeNode Number { get; } = new(NodeKind.Number);
+    internal static ShapeNode Boolean { get; } = new(NodeKind.Boolean);
 
     internal static ShapeNode Ref(string name) => new(name);
 
@@ -70,8 +71,8 @@ internal sealed class ShapeNode
 
     internal static ShapeNode Map(ShapeNode values) => new(NodeKind.Map, values);
 
-    internal static ShapeNode Any(bool acceptsScalar, params (ShapeNode, (string, string)[]?)[] alternatives)
-        => new(acceptsScalar, alternatives);
+    internal static ShapeNode Any(params (ShapeNode, (string, string)[]?)[] alternatives)
+        => new(alternatives);
 }
 
 /// <summary>
@@ -121,9 +122,6 @@ internal static class ResponseCheck
         throw new ArgumentException($"The contract declares no response shape for {reference.Name}.", nameof(reference));
     }
 
-    private static bool IsScalar(JsonElement value) =>
-        value.ValueKind is not (JsonValueKind.Object or JsonValueKind.Array);
-
     /// <summary>Whether the value has the container kind the node holds, so a walk can judge its members.</summary>
     private static bool Matches(ShapeNode node, JsonElement value)
     {
@@ -133,14 +131,21 @@ internal static class ResponseCheck
             case ShapeNode.NodeKind.Obj:
             case ShapeNode.NodeKind.Map: return value.ValueKind == JsonValueKind.Object;
             case ShapeNode.NodeKind.Arr: return value.ValueKind == JsonValueKind.Array;
-            default:
-                return IsScalar(value) ? node.AcceptsScalar : node.Alternatives.Any(a => Matches(a.Shape, value));
+            case ShapeNode.NodeKind.String: return value.ValueKind == JsonValueKind.String;
+            case ShapeNode.NodeKind.Integer: return value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _);
+            case ShapeNode.NodeKind.Number: return value.ValueKind == JsonValueKind.Number;
+            case ShapeNode.NodeKind.Boolean: return value.ValueKind is JsonValueKind.True or JsonValueKind.False;
+            default: return node.Alternatives.Any(a => Matches(a.Shape, value));
         }
     }
 
     private static string KindReason(ShapeNode node) => node.Kind switch
     {
         ShapeNode.NodeKind.Ref => KindReason(Resolve(node)!),
+        ShapeNode.NodeKind.String => "must be a string",
+        ShapeNode.NodeKind.Integer => "must be an integer",
+        ShapeNode.NodeKind.Number => "must be a number",
+        ShapeNode.NodeKind.Boolean => "must be a boolean",
         ShapeNode.NodeKind.Arr => "must be an array",
         ShapeNode.NodeKind.Any => "does not match any shape the contract allows",
         _ => "must be an object",
@@ -161,7 +166,8 @@ internal static class ResponseCheck
             case ShapeNode.NodeKind.Obj: return WalkObject(node, value, out suffix, out reason);
             case ShapeNode.NodeKind.Arr: return WalkItems(node.Item, value, out suffix, out reason);
             case ShapeNode.NodeKind.Map: return WalkEntries(node.Item!, value, out suffix, out reason);
-            default: return WalkUnion(node, value, out suffix, out reason);
+            case ShapeNode.NodeKind.Any: return WalkUnion(node, value, out suffix, out reason);
+            default: return true;
         }
     }
 
@@ -181,9 +187,6 @@ internal static class ResponseCheck
         foreach (var (name, shape) in node.Members)
         {
             if (!value.TryGetProperty(name, out var member) || member.ValueKind == JsonValueKind.Null) continue;
-            // An optional member of the wrong kind is the parser's to tolerate;
-            // a required one was promised.
-            if (!Matches(shape, member) && !node.Required.Contains(name)) continue;
             if (Walk(shape, member, out var inner, out reason))
                 continue;
             suffix = Segment(name) + inner;
@@ -227,7 +230,6 @@ internal static class ResponseCheck
     {
         suffix = "";
         reason = "";
-        if (IsScalar(value)) return true;
         var candidates = node.Alternatives.Where(a => Matches(a.Shape, value)).ToList();
         // A discriminated alternative is judged only when the value names it. A
         // value naming none of them is a variant this client has not met, which
@@ -241,7 +243,11 @@ internal static class ResponseCheck
             candidates = candidates
                 .Where(a => a.Discriminators is null || Discrimination(a.Discriminators, value) == Named.Absent)
                 .ToList();
-            if (candidates.Count == 0) return true;
+            if (candidates.Count == 0)
+            {
+                // A new reason token can still carry a known shape.
+                candidates = node.Alternatives.Where(a => Matches(a.Shape, value)).ToList();
+            }
         }
         var failed = false;
         foreach (var candidate in candidates)

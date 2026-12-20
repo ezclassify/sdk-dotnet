@@ -81,7 +81,7 @@ public class ClientSynchronizationContextTests
         }
         """;
 
-    private const string HealthJson = """{ "status": "ok", "engineVersion": "1.0.0", "engineSha": "abc", "gitTag": "v1.0.0", "openapiVersion": "1.0.0", "abiVersion": "v1" }""";
+    private const string HealthJson = """{ "status": "ok", "engineVersion": "1.0.0", "openapiVersion": "1.0.0", "abiVersion": "v1" }""";
 
     private static void RunUnderBlockedContext(Action scenario)
     {

@@ -39,7 +39,7 @@ public class DocumentDecisionTests
 
     private const string Result = """
         { "rendered": "SENSITIVE", "assertions": [ { "categoryId": "level", "conceptId": "SENSITIVE" } ],
-          "surfaces": [ { "scopeId": "authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "valid": true, "errors": [] } ],
+          "surfaces": [ { "scope":"authority", "label": "Authority Block", "rendered": "Authority: J. Rivera", "valid": true, "errors": [] } ],
           "basis": [ { "citation": "Notional Guide, item 4.2", "rule": { "artifact": {"kind":"guide","id":"g1","version":"1.0.0"}, "ruleId": "r1", "ruleDigest": "sha256:rule" } } ] }
         """;
 
@@ -103,7 +103,7 @@ public class DocumentDecisionTests
             var record = envelope.Result.Record;
             Assert.Equal("sha256:record", record.DecisionDigest);
             Assert.Equal("g1", record.Guide.Id);
-            Assert.Equal("authority", Assert.Single(record.Result!.Surfaces).ScopeId);
+            Assert.Equal("authority", Assert.Single(record.Result!.Surfaces).Scope);
             Assert.Equal("2026-12-05T16:02:11.402Z", record.DecidedAt);
             Assert.Equal("J. Rivera, Program Analyst", record.Actor.Name);
             Assert.Equal(GuideFindingDecision.Accepted, record.Decision);
@@ -120,7 +120,7 @@ public class DocumentDecisionTests
             Assert.Equal("Notional Guide, item 4.2", Assert.Single(record.Result.Basis).Citation);
             Assert.True(Assert.Single(record.Result.Surfaces).Valid);
             Assert.Equal("r1", Assert.Single(record.Result.Basis).Rule.RuleId);
-            Assert.Equal(AuditVerdict.Mixed, envelope.Result.Report.OverallVerdict);
+            Assert.Equal(DocumentOverallVerdict.Mixed, envelope.Result.Report.OverallVerdict);
         }
     }
 
@@ -156,7 +156,7 @@ public class DocumentDecisionTests
     {
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
-            ["/document/decision"] = (HttpStatusCode.BadRequest, """{"error":"invalid_input","code":"INVALID_INPUT","detail":"unknown-finding"}"""),
+            ["/document/decision"] = (HttpStatusCode.BadRequest, """{"message":"Invalid input.","code":"INVALID_INPUT","detail":{"reason":"unknown-finding"}}"""),
         };
         var (client, _) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
@@ -166,7 +166,7 @@ public class DocumentDecisionTests
             Assert.Equal(400, error.StatusCode);
             Assert.Equal("INVALID_INPUT", error.Code);
             Assert.Equal(EzClassifyClientErrorKind.InvalidInput, error.Kind);
-            Assert.Equal("unknown-finding", error.Detail);
+            Assert.Equal("unknown-finding", error.Detail?.Reason);
         }
     }
 
@@ -222,7 +222,7 @@ public class DocumentDecisionTests
     {
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
-            ["/document/decision"] = (HttpStatusCode.BadRequest, $$"""{"error":"invalid_input","code":"INVALID_INPUT","detail":"{{detail}}"}"""),
+            ["/document/decision"] = (HttpStatusCode.BadRequest, $$"""{"message":"Invalid input.","code":"INVALID_INPUT","detail":{ "reason":"{{detail}}" } }"""),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
@@ -232,7 +232,7 @@ public class DocumentDecisionTests
                 "text", new GuideFindingDetermination("f", GuideFindingDecision.Accepted), actor, documentDate: "2026-02-30"));
             Assert.Equal(400, error.StatusCode);
             Assert.Equal(EzClassifyClientErrorKind.InvalidInput, error.Kind);
-            Assert.Equal(detail, error.Detail);
+            Assert.Equal(detail, error.Detail?.Reason);
 
             // The runtime is the one that judges the input, so it reaches the wire as given.
             var sent = JsonNode.Parse(handler.Requests[^1].Body!)!;

@@ -13,7 +13,7 @@ namespace EzClassify.Tests;
 ///
 /// <para>Two operations differ from their names. This SDK has one decision
 /// surface in two shapes: <c>Access.CheckAsync</c> takes assertions and is
-/// <c>access.check</c>, and <c>Access.CheckByMarkingAsync</c> takes a marking and
+/// <c>access.check</c>, and <c>Access.CheckAsync</c> takes a marking and
 /// is <c>context.checkAccess</c>.</para>
 /// </summary>
 internal static class CachePlanCalls
@@ -21,8 +21,8 @@ internal static class CachePlanCalls
     private const string Clearance = """{"clearance":"OPEN"}""";
     private const string RecordText = "LOW\nThe launch date is in the handbook.";
     private const string Releasable = "OPEN\nThis document is releasable.";
-    private static readonly Assertion Open = new(categoryId: "level", conceptId: "OPEN", confidence: Confidence.Certain, source: "explicit");
-    private static readonly Assertion Sensitive = new(categoryId: "level", conceptId: "SENSITIVE", confidence: Confidence.Certain, source: "explicit");
+    private static readonly Assertion Open = new(categoryId: "level", conceptId: "OPEN", confidence: AssertionConfidence.Certain, source: "explicit");
+    private static readonly Assertion Sensitive = new(categoryId: "level", conceptId: "SENSITIVE", confidence: AssertionConfidence.Certain, source: "explicit");
 
     private delegate Task<object> Call(EzClassifyClient client, CancellationToken token, bool reorder, string? context);
 
@@ -57,10 +57,10 @@ internal static class CachePlanCalls
 
         // -- decisions -----------------------------------------------------------
         ["access.check|ctx-access-check.assertions"] = async (c, ct, _, context) => Of(await c.Access!.CheckAsync(new[] { Open }, Clearance, context, cancellationToken: ct)),
-        ["context.checkAccess|ctx-access-check.marking"] = async (c, ct, _, context) => Of(await c.Access!.CheckByMarkingAsync("OPEN", Clearance, context, cancellationToken: ct)),
+        ["context.checkAccess|ctx-access-check.marking"] = async (c, ct, _, context) => Of(await c.Access!.CheckAsync("OPEN", Clearance, context, cancellationToken: ct)),
         // The attribute map has no order on the wire, so a caller who builds it in
         // the other order still finds the entry.
-        ["context.checkAccess|ctx-access-check.two-attributes"] = async (c, ct, reorder, context) => Of(await c.Access!.CheckByMarkingAsync(
+        ["context.checkAccess|ctx-access-check.two-attributes"] = async (c, ct, reorder, context) => Of(await c.Access!.CheckAsync(
             "OPEN",
             reorder ? """{"organization":"records","clearance":"OPEN"}""" : """{"clearance":"OPEN","organization":"records"}""",
             context,
@@ -81,10 +81,10 @@ internal static class CachePlanCalls
         ["context.translate|ctx-crosswalk-translate.not-selected"] = async (c, ct, _, _) => Of(await c.Crosswalk!.TranslateAsync("ez-gated-to-ez-test", "SENSITIVE / EXPORT", ct)),
 
         // -- uncached ------------------------------------------------------------
-        ["scheme.checkCoverage|ctx-scheme-check-coverage.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.CheckCoverageAsync(new[] { "OPEN" }, "SENSITIVE", cancellationToken: ct)),
+        ["scheme.checkCoverage|ctx-scheme-check-coverage.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.CheckCoverageAsync("SENSITIVE", new[] { "OPEN" }, cancellationToken: ct)),
         ["scheme.collectNotices|ctx-scheme-notices.ok"] = async (c, ct, _, _) => Of(await c.Scheme!.NoticesAsync(new[] { Open }, ct)),
         ["guide.scan|ctx-guide-scan.ok"] = async (c, ct, _, _) => Of(await c.Guide!.ScanAsync("This paragraph is confidential.", cancellationToken: ct)),
-        ["guide.evaluate|ctx-guide-evaluate.ok"] = async (c, ct, _, _) => Of(await c.Guide!.EvaluateAsync("ez-test", new[] { "rule-sensitive" }, ct)),
+        ["guide.evaluate|ctx-guide-evaluate.ok"] = async (c, ct, _, _) => Of(await c.Guide!.EvaluateAsync(new[] { new GuideSelection("ez-test", new[] { "rule-sensitive" }) }, ct)),
 
         // -- connection state: the description and the held scheme resources --
         ["context.describe|ctx-describe.ok"] = async (c, ct, _, _) => Of(await c.DescribeContextAsync(ct)),
@@ -111,7 +111,7 @@ internal static class CachePlanCalls
             var key = $"{operation}|{caseId}";
             if (!Table.TryGetValue(key, out var call))
                 throw new InvalidOperationException($"no driver for {key}; add it to CachePlanCalls");
-            return new CachePlanOutcome(operation, caseId, await call(client, token, reorder, corpus.ById[caseId].RequestBody?["context"]?.ToJsonString()), null);
+            return new CachePlanOutcome(operation, caseId, await call(client, token, reorder, corpus.ById[caseId].RequestBody?["environment"]?.ToJsonString()), null);
         }
         catch (Exception error)
         {
