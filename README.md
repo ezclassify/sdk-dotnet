@@ -88,9 +88,10 @@ SECRET//REL TO USA, GBR
 granted=False
   Clearance level: granted
   NOFORN: USA nationality claim required (demo): denied
+  Foreign disclosure: USA, or named on the REL TO or DISPLAY ONLY list (demo): denied
 ```
 
-A SECRET-cleared user with a GBR nationality claim is denied a NOFORN document.
+The reader meets the clearance level. The demo policy denies access because the reader has a GBR nationality claim and the document carries NOFORN with no foreign release authorization.
 
 ### Swap to your runtime
 
@@ -227,7 +228,7 @@ Every call on the view sends the key as `?scheme=`, including the label presets 
 
 When the guides in a Context match a paragraph, each match is a `GuideNomination` in `GuideAssessment.Evaluation.Nominations`, with the rule's name, reference, text and duration, the `Passage` it was found in, and `ProposedRendered`. `GuideAssessment.Guides` lists each guide the audit searched. Show the author the guide's name, the rule's reference and the passage, and let them answer.
 
-The guide audits; it writes nothing. Each nomination carries the `ScopeId` of the unit the finding is about (the part or unmarked span holding all of its evidence, else `document`) and `Covered`, whether that unit's authored marking already meets what the rule calls for. A covered finding is not a question: list it as covered, and accepting it cites the rule. `GuideAssessment.DeterminedRequiredWhole` and each unit's `Determined` report what the accepted guidance calls for, and `UnitCoverage` and `DeterminedWholeCoverage` compare the authored markings against it. The author changes a marking in your application, and the next audit reports it as covered.
+The guide audits; it writes nothing. Each nomination carries the `UnitId` of the unit the finding is about (the part or unmarked span holding all of its evidence, else `document`) and `Covered`, whether that unit's authored marking already meets what the rule calls for. A covered finding is not a question: list it as covered, and accepting it cites the rule. `GuideAssessment.DeterminedRequiredWhole` and each unit's `Determined` report what the accepted guidance calls for, and `UnitCoverage` and `DeterminedWholeCoverage` compare the authored markings against it. The author changes a marking in your application, and the next audit reports it as covered.
 
 `Document.DecideAsync` records one person's answer and returns the audit of the document that answer leads to:
 
