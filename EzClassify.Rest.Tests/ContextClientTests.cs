@@ -1913,7 +1913,13 @@ public class ContextClientTests
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
             ["/guide/view"] = (HttpStatusCode.OK, """
-                { "id": "g1", "name": "Guide", "description": "", "categories": [], "uncategorized": [ { "rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"}, "name": "Rule", "outcomeText": "H", "isComputed": false, "matcherLabels": [], "dependsOn": [], "dependsOnNames": [], "overrides": [] } ] }
+                { "id": "g1", "name": "Guide", "description": "", "categories": [], "uncategorized": [ { "rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"}, "name": "Rule", "outcomeText": "H", "isComputed": false, "matcherLabels": [], "dependsOn": [
+                    {
+                        "rule": { "artifact": { "kind": "guide", "id": "g1", "version": "1.0.0" },
+                                  "ruleId": "base", "ruleDigest": "sha256:base" },
+                        "name": "Base rule"
+                    }
+                ], "overrides": [] } ] }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
@@ -1921,7 +1927,10 @@ public class ContextClientTests
         {
             var view = await client.Guide!.ViewAsync("g1");
             Assert.Equal("Guide", view.Result.Name);
-            Assert.Single(view.Result.Uncategorized);
+            var rule = Assert.Single(view.Result.Uncategorized);
+            var dependency = Assert.Single(rule.DependsOn);
+            Assert.Equal("base", dependency.Rule.RuleId);
+            Assert.Equal("Base rule", dependency.Name);
             Assert.Equal("GET", handler.Requests[^1].Method);
             Assert.Equal("/v1/ctx/acme-marking/1.0.0/guide/view?guideId=g1", handler.Requests[^1].Path);
         }
