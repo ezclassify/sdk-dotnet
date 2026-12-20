@@ -60,19 +60,19 @@ public class WireCorpusReplayTests
         {
             SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count);
             Assert.Equal(
-                body["result"]!["errors"]!.AsArray().Select(e => e!["constraintId"]!.GetValue<string>()),
-                r.Result.Errors.Select(e => e.ConstraintId));
+                body["result"]!["errors"]!.AsArray().Select(e => e!["kind"]!.GetValue<string>()),
+                r.Result.Errors.Select(e => e.Kind));
         });
 
-    private static string? RecordedContext(string id) => WireCorpus.Vendored.ById[id].RequestBody?["context"]?.ToJsonString();
+    private static string? RecordedEnvironment(string id) => WireCorpus.Vendored.ById[id].RequestBody?["environment"]?.ToJsonString();
 
     // Fixed fixture credentials make missing, wrong, or extra headers fail.
     private static readonly RestClientCredentials Carrier = new(null, "fixture-context-carrier");
     private static readonly RestClientCredentials Bearer = new("fixture-refused-bearer", "fixture-context-carrier");
     private static readonly RestClientCredentials Anonymous = RestClientCredentials.None;
 
-    private static readonly Assertion Open = new(categoryId: "level", conceptId: "OPEN", confidence: Confidence.Certain, source: "explicit");
-    private static readonly Assertion Sensitive = new(categoryId: "level", conceptId: "SENSITIVE", confidence: Confidence.Certain, source: "explicit");
+    private static readonly Assertion Open = new(categoryId: "level", conceptId: "OPEN", confidence: AssertionConfidence.Certain, source: "explicit");
+    private static readonly Assertion Sensitive = new(categoryId: "level", conceptId: "SENSITIVE", confidence: AssertionConfidence.Certain, source: "explicit");
 
     /// <summary>
     /// One replay: the Context to bind (null for the root client), the cases it
@@ -142,11 +142,11 @@ public class WireCorpusReplayTests
         // -- the root client -------------------------------------------------
         ["health.ok"] = Root("health.ok",
             async c => await c.PingAsync(),
-            Check<PingResult>((ping, body) => Assert.Equal(body["engineVersion"]!.GetValue<string>(), ping.EngineVersion)),
+            Check<Health>((ping, body) => Assert.Equal(body["engineVersion"]!.GetValue<string>(), ping.EngineVersion)),
             Anonymous),
         ["denial.authenticated-health-still-open"] = Root("denial.authenticated-health-still-open",
             async c => await c.PingAsync(),
-            Check<PingResult>((ping, body) => Assert.Equal(body["engineVersion"]!.GetValue<string>(), ping.EngineVersion)),
+            Check<Health>((ping, body) => Assert.Equal(body["engineVersion"]!.GetValue<string>(), ping.EngineVersion)),
             Anonymous),
         ["ctx-list.ok"] = Root("ctx-list.ok",
             async c => await c.ListContextsAsync(),
@@ -180,12 +180,12 @@ public class WireCorpusReplayTests
                 Assert.Equal(body["version"]!.GetValue<string>(), description.Version);
                 Assert.Equal(body["scheme"]!["resolvedVersion"]!.GetValue<string>(), description.Scheme.ResolvedVersion);
                 // The crosswalk is named as declared (latest) and as resolved.
-                var crosswalk = Assert.Single(description.Crosswalks);
+                var crosswalk = Assert.Single(description.Crosswalks!);
                 Assert.Equal(body["crosswalks"]![0]!["id"]!.GetValue<string>(), crosswalk.Id);
                 Assert.Equal("latest", crosswalk.Version);
                 Assert.Equal("1.0.0", crosswalk.ResolvedVersion);
-                Assert.Empty(crosswalk.Layers);
-                Assert.Empty(description.Guides);
+                Assert.Null(crosswalk.Layers);
+                Assert.Null(description.Guides);
                 Assert.Null(description.Access);
                 Assert.Equal(
                     body["schemes"]!.AsArray().Select(s => s!["selector"]!.GetValue<string>()),
@@ -200,7 +200,7 @@ public class WireCorpusReplayTests
             Check<ContextDescription>((description, body) =>
             {
                 Assert.Equal(body["id"]!.GetValue<string>(), description.Id);
-                Assert.Equal(body["guides"]![0]!["id"]!.GetValue<string>(), Assert.Single(description.Guides).Id);
+                Assert.Equal(body["guides"]![0]!["id"]!.GetValue<string>(), Assert.Single(description.Guides!).Id);
                 Assert.Equal(body["access"]!["id"]!.GetValue<string>(), description.Access!.Id);
             })),
 
@@ -232,7 +232,7 @@ public class WireCorpusReplayTests
                 var compiled = audit.Result.GuideAssessment!.DeterminedRequiredWhole ?? audit.Result.GuideAssessment.ProjectedRequiredWhole;
                 Assert.NotNull(compiled);
                 var surface = Assert.Single(compiled!.Surfaces);
-                Assert.Equal(recorded!["surfaces"]![0]!["scopeId"]!.GetValue<string>(), surface.ScopeId);
+                Assert.Equal(recorded!["surfaces"]![0]!["scope"]!.GetValue<string>(), surface.Scope);
                 Assert.Equal(recorded["surfaces"]![0]!["rendered"]!.GetValue<string>(), surface.Rendered);
                 Assert.Equal(recorded["basis"]![0]!["citation"]!.GetValue<string>(), Assert.Single(compiled.Basis).Citation);
             })),
@@ -241,7 +241,7 @@ public class WireCorpusReplayTests
             Check<ContextDescription>((description, body) =>
             {
                 Assert.Equal(body["id"]!.GetValue<string>(), description.Id);
-                Assert.Equal(body["guides"]![0]!["id"]!.GetValue<string>(), Assert.Single(description.Guides).Id);
+                Assert.Equal(body["guides"]![0]!["id"]!.GetValue<string>(), Assert.Single(description.Guides!).Id);
             })),
         ["ctx-document-decision.accepted"] = Ctx("ez-record", "ctx-document-decision.accepted",
             async c => await c.Document!.DecideAsync(
@@ -262,7 +262,7 @@ public class WireCorpusReplayTests
                 Assert.Equal(recorded["record"]!["passageText"]!.GetValue<string>(), record.PassageText);
                 Assert.Equal(recorded["record"]!["result"]!["rendered"]!.GetValue<string>(), record.Result!.Rendered);
                 var surface = Assert.Single(record.Result.Surfaces);
-                Assert.Equal(recorded["record"]!["result"]!["surfaces"]![0]!["scopeId"]!.GetValue<string>(), surface.ScopeId);
+                Assert.Equal(recorded["record"]!["result"]!["surfaces"]![0]!["scope"]!.GetValue<string>(), surface.Scope);
                 Assert.Equal(recorded["record"]!["result"]!["surfaces"]![0]!["rendered"]!.GetValue<string>(), surface.Rendered);
                 Assert.Equal(recorded["record"]!["result"]!["basis"]![0]!["citation"]!.GetValue<string>(), Assert.Single(record.Result.Basis).Citation);
                 Assert.Equal(recorded["report"]!["parts"]!.AsArray().Count, decision.Result.Report.Parts.Count);
@@ -279,7 +279,7 @@ public class WireCorpusReplayTests
             Check<SchemeSummary>((summary, body) =>
             {
                 Assert.Equal(body["id"]!.GetValue<string>(), summary.Id);
-                Assert.Equal(body["defaultRenderFormat"]?.GetValue<string>(), summary.DefaultRenderFormat);
+                Assert.Equal(body["defaultOutputFormat"]?.GetValue<string>(), summary.DefaultOutputFormat);
             })),
         ["ctx-scheme-concepts.ok"] = Ctx("ez-presets", "ctx-scheme-concepts.ok",
             async c => await c.Scheme!.ConceptsAsync(),
@@ -319,7 +319,7 @@ public class WireCorpusReplayTests
             Check<SchemeSummary>((summary, body) =>
             {
                 Assert.Equal(body["id"]!.GetValue<string>(), summary.Id);
-                Assert.Equal(body["defaultRenderFormat"]?.GetValue<string>(), summary.DefaultRenderFormat);
+                Assert.Equal(body["defaultOutputFormat"]?.GetValue<string>(), summary.DefaultOutputFormat);
             })),
         ["ctx-scheme-concepts.full"] = Ctx("ez-full", "ctx-scheme-concepts.full",
             async c => await c.Scheme!.ConceptsAsync(),
@@ -358,15 +358,15 @@ public class WireCorpusReplayTests
                 Assert.Equal(body["result"]!["renders"]!["default"]!["rendered"]!.GetValue<string>(), r.Result.Renders["default"].Rendered);
                 Assert.Equal(
                     body["result"]!["suggestionsFor"]!["level"]!["suggestions"]!.AsArray().Select(s => s!["conceptId"]!.GetValue<string>()),
-                    r.Result.SuggestionsFor!["level"].Suggestions.Select(s => s.ConceptId));
+                    r.Result.SuggestionsFor!["level"].Suggestions.Cast<ConceptSuggestion>().Select(s => s.ConceptId));
             })),
         ["ctx-scheme-process.whole-with-parts-judges-the-document"] = Ctx("ez-parts-scoped", "ctx-scheme-process.whole-with-parts-judges-the-document",
-            async c => await c.Scheme!.ProcessAsync("SENSITIVE", parts: new[] { "SENSITIVE" }), SameJudgment()),
+            async c => await c.Scheme!.ProcessAsync("SENSITIVE", document: new MarkingDocument { Parts = new[] { "SENSITIVE" } }), SameJudgment()),
         ["ctx-scheme-process.surface-states-its-own-scope"] = Ctx("ez-parts-scoped", "ctx-scheme-process.surface-states-its-own-scope",
-            async c => await c.Scheme!.ProcessAsync("OPEN", surface: "banner", parts: new[] { "SENSITIVE" }), SameJudgment()),
+            async c => await c.Scheme!.ProcessAsync("OPEN", scope: "banner", document: new MarkingDocument { Parts = new[] { "SENSITIVE" } }), SameJudgment()),
         ["ctx-scheme-process.surface-with-facts-of-another-scope"] = Ctx("ez-parts-scoped", "ctx-scheme-process.surface-with-facts-of-another-scope",
-            async c => await c.Scheme!.ProcessAsync("SENSITIVE", surface: "banner", parts: new[] { "SENSITIVE" },
-                assertions: new[] { new Assertion(categoryId: "source", conceptId: "SOURCE_A", confidence: Confidence.Certain, source: "user") }),
+            async c => await c.Scheme!.ProcessAsync("SENSITIVE", scope: "banner", document: new MarkingDocument { Parts = new[] { "SENSITIVE" } },
+                assertions: new[] { new Assertion(categoryId: "source", conceptId: "SOURCE_A", confidence: AssertionConfidence.Certain, source: "user") }),
             SameJudgment()),
         ["ctx-scheme-validate.assertions"] = Ctx("ez-full", "ctx-scheme-validate.assertions",
             async c => await c.Scheme!.ValidateAsync(new[] { Open }),
@@ -387,7 +387,7 @@ public class WireCorpusReplayTests
             Check<ContextSchemeSuggestForCategoriesResult>((r, body) =>
                 Assert.Equal(
                     body["result"]!["level"]!["suggestions"]!.AsArray().Select(s => s!["conceptId"]!.GetValue<string>()),
-                    r.Result["level"].Suggestions.Select(s => s.ConceptId)))),
+                    r.Result["level"].Suggestions.Cast<ConceptSuggestion>().Select(s => s.ConceptId)))),
         ["ctx-scheme-suggest-for-categories.empty-baseline"] = Ctx("ez-full", "ctx-scheme-suggest-for-categories.empty-baseline",
             async c => await c.Scheme!.SuggestForCategoriesAsync(Array.Empty<Assertion>(), new[] { "level" })),
         ["ctx-scheme-validate.ok"] = Ctx("ez-full", "ctx-scheme-validate.ok",
@@ -395,9 +395,9 @@ public class WireCorpusReplayTests
             Check<ContextSchemeValidateResult>((r, body) =>
                 SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count))),
         ["ctx-scheme-validate.part-role-without-parts"] = Ctx("ez-full", "ctx-scheme-validate.part-role-without-parts",
-            async c => await c.Scheme!.ValidateAsync("OPEN", contextJson: """{"role":"part"}""")),
+            async c => await c.Scheme!.ValidateAsync("OPEN", role: ProcessingRole.Part)),
         ["ctx-scheme-validate.part-of-without-parts"] = Ctx("ez-full", "ctx-scheme-validate.part-of-without-parts",
-            async c => await c.Scheme!.ValidateAsync("OPEN", contextJson: """{"partOf":{"rendered":"OPEN"}}""")),
+            async c => await c.Scheme!.ValidateAsync("OPEN", document: new MarkingDocument { Whole = new MarkingInput { Marking = "OPEN" } })),
         ["ctx-scheme-apply-preset.ok"] = Ctx("ez-presets", "ctx-scheme-apply-preset.ok",
             async c => await c.Scheme!.ApplyPresetAsync("sensitive-preset"),
             Check<ContextSchemeValidateResult>((r, body) =>
@@ -412,25 +412,25 @@ public class WireCorpusReplayTests
                 Assert.Equal(body["result"]!["limits"]!["status"]!.GetValue<string>(), r.Result.Limits.Status.ToString());
             })),
         ["ctx-scheme-scan.unmarked-no-parts"] = Ctx("ez-full", "ctx-scheme-scan.unmarked-no-parts",
-            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN", parts: new[] { "(OPEN)" }), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "OPEN" }, Parts = new[] { "(OPEN)" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-always"] = Ctx("ez-parts-always", "ctx-scheme-scan.unmarked-always",
             async c => await c.Scheme!.ScanAsync(MarkedThenLoose), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-never"] = Ctx("ez-parts-never", "ctx-scheme-scan.unmarked-never",
-            async c => await c.Scheme!.ScanAsync(MarkedThenLoose, whole: "OPEN"), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(MarkedThenLoose, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "OPEN" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-whole-absent"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-absent",
             async c => await c.Scheme!.ScanAsync(LoosePair), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-whole-outside"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-outside",
-            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN"), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "OPEN" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-whole-unreadable"] = Ctx("ez-parts-whole", "ctx-scheme-scan.unmarked-whole-unreadable",
-            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "NOT A MARKING"), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "NOT A MARKING" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-part-absent"] = Ctx("ez-parts-part", "ctx-scheme-scan.unmarked-part-absent",
             async c => await c.Scheme!.ScanAsync(LoosePair), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-part-outside"] = Ctx("ez-parts-part", "ctx-scheme-scan.unmarked-part-outside",
-            async c => await c.Scheme!.ScanAsync(LoosePair, parts: new[] { "(OPEN)" }), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Parts = new[] { "(OPEN)" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-condition-holds"] = Ctx("ez-parts-ranked", "ctx-scheme-scan.unmarked-condition-holds",
-            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "SENSITIVE"), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "SENSITIVE" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-condition-fails"] = Ctx("ez-parts-ranked", "ctx-scheme-scan.unmarked-condition-fails",
-            async c => await c.Scheme!.ScanAsync(LoosePair, whole: "OPEN"), SameUnmarked()),
+            async c => await c.Scheme!.ScanAsync(LoosePair, document: new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "OPEN" } }), SameUnmarked()),
         ["ctx-scheme-scan.unmarked-limit"] = Ctx("ez-parts-always", "ctx-scheme-scan.unmarked-limit",
             async c => await c.Scheme!.ScanAsync(RecordedText("ctx-scheme-scan.unmarked-limit")), SameUnmarked()),
         ["ctx-scheme-aggregate.ok"] = Ctx("ez-full", "ctx-scheme-aggregate.ok",
@@ -491,29 +491,38 @@ public class WireCorpusReplayTests
             Check<ContextSchemeSuggestResult>((r, body) =>
                 Assert.Equal(
                     body["result"]!["suggestions"]!.AsArray().Select(s => s!["conceptId"]!.GetValue<string>()),
-                    r.Result.Suggestions.Select(s => s.ConceptId)))),
+                    r.Result.Suggestions.Cast<ConceptSuggestion>().Select(s => s.ConceptId)))),
+        ["ctx-scheme-suggest.requirement-hint"] = Ctx("ez-gated", "ctx-scheme-suggest.requirement-hint",
+            async c => await c.Scheme!.SuggestAsync("", filter: "export"),
+            Check<ContextSchemeSuggestResult>((r, body) =>
+            {
+                var option = Assert.IsType<ConceptSuggestion>(Assert.Single(r.Result.Suggestions));
+                var expected = body["result"]!["suggestions"]![0]!["requires"]![0]!;
+                Assert.Equal(new SuggestionRequirement(expected["conceptId"]!.GetValue<string>(),
+                    expected["display"]!.GetValue<string>()), Assert.Single(option.Requires!));
+            })),
         ["ctx-scheme-suggest.gated-hidden"] = Ctx("ez-gated", "ctx-scheme-suggest.gated-hidden",
-            async c => await c.Scheme!.SuggestAsync("", filter: "export")),
+            async c => await c.Scheme!.SuggestAsync("OPEN", filter: "export")),
         ["ctx-scheme-suggest.gated-included"] = Ctx("ez-gated", "ctx-scheme-suggest.gated-included",
-            async c => await c.Scheme!.SuggestAsync("", filter: "export", includeGated: true)),
+            async c => await c.Scheme!.SuggestAsync("OPEN", filter: "export", includeGated: true)),
         ["ctx-scheme-check-coverage.ok"] = Ctx("ez-full", "ctx-scheme-check-coverage.ok",
-            async c => await c.Scheme!.CheckCoverageAsync(new[] { "OPEN" }, "SENSITIVE")),
+            async c => await c.Scheme!.CheckCoverageAsync("SENSITIVE", new[] { "OPEN" })),
         ["ctx-scheme-check-coverage.excess"] = Ctx("ez-share", "ctx-scheme-check-coverage.excess",
-            async c => await c.Scheme!.CheckCoverageAsync(new[] { "OPEN//ALPHA/BRAVO", "OPEN//BRAVO/CHARLIE" }, "OPEN//ALPHA/BRAVO/CHARLIE")),
+            async c => await c.Scheme!.CheckCoverageAsync("OPEN//ALPHA/BRAVO/CHARLIE", new[] { "OPEN//ALPHA/BRAVO", "OPEN//BRAVO/CHARLIE" })),
         ["ctx-scheme-check-coverage.pipeline"] = Ctx("ez-release", "ctx-scheme-check-coverage.pipeline",
-            async c => await c.Scheme!.CheckCoverageAsync(new[] { "OPEN//SHARED ALPHA, BRAVO" }, "OPEN//SHARED ALPHA, CHARLIE")),
+            async c => await c.Scheme!.CheckCoverageAsync("OPEN//SHARED ALPHA, CHARLIE", new[] { "OPEN//SHARED ALPHA, BRAVO" })),
         ["ctx-scheme-check-coverage.pipeline-narrowed"] = Ctx("ez-controls", "ctx-scheme-check-coverage.pipeline-narrowed",
-            async c => await c.Scheme!.CheckCoverageAsync(new[] { "OPEN//VIEW ALPHA, BRAVO" }, "OPEN//SHARED ALPHA, BRAVO//VIEW ALPHA, BRAVO")),
+            async c => await c.Scheme!.CheckCoverageAsync("OPEN//SHARED ALPHA, BRAVO//VIEW ALPHA, BRAVO", new[] { "OPEN//VIEW ALPHA, BRAVO" })),
 
         // -- access -------------------------------------------------------------
         ["ctx-access-check.marking"] = Ctx("ez-full", "ctx-access-check.marking",
-            async c => await c.Access!.CheckByMarkingAsync("OPEN", Clearance, RecordedContext("ctx-access-check.marking")),
+            async c => await c.Access!.CheckAsync("OPEN", Clearance, RecordedEnvironment("ctx-access-check.marking")),
             Check<ContextAccessDecisionResult>((r, body) => Assert.Equal(body["result"]!["granted"]!.GetValue<bool>(), r.Result.Granted))),
         ["ctx-access-check.assertions"] = Ctx("ez-full", "ctx-access-check.assertions",
-            async c => await c.Access!.CheckAsync(new[] { Open }, Clearance, RecordedContext("ctx-access-check.assertions")),
+            async c => await c.Access!.CheckAsync(new[] { Open }, Clearance, RecordedEnvironment("ctx-access-check.assertions")),
             Check<ContextAccessDecisionResult>((r, body) => Assert.Equal(body["result"]!["granted"]!.GetValue<bool>(), r.Result.Granted))),
         ["ctx-access-check.two-attributes"] = Ctx("ez-full", "ctx-access-check.two-attributes",
-            async c => await c.Access!.CheckByMarkingAsync("OPEN", """{"clearance":"OPEN","organization":"records"}""", RecordedContext("ctx-access-check.two-attributes")),
+            async c => await c.Access!.CheckAsync("OPEN", """{"clearance":"OPEN","organization":"records"}""", RecordedEnvironment("ctx-access-check.two-attributes")),
             Check<ContextAccessDecisionResult>((r, body) => Assert.Equal(body["result"]!["granted"]!.GetValue<bool>(), r.Result.Granted))),
         ["ctx-access-describe-requirements.ok"] = Ctx("ez-full", "ctx-access-describe-requirements.ok",
             async c => await c.Access!.DescribeRequirementsAsync("OPEN")),
@@ -529,9 +538,9 @@ public class WireCorpusReplayTests
         ["ctx-guide-scan.ok"] = Ctx("ez-full", "ctx-guide-scan.ok",
             async c => await c.Guide!.ScanAsync("This paragraph is confidential.")),
         ["ctx-guide-evaluate.ok"] = Ctx("ez-full", "ctx-guide-evaluate.ok",
-            async c => await c.Guide!.EvaluateAsync("ez-test", new[] { "rule-sensitive" })),
+            async c => await c.Guide!.EvaluateAsync(new[] { new GuideSelection("ez-test", new[] { "rule-sensitive" }) })),
         ["ctx-guide-evaluate.selections"] = Ctx("ez-full", "ctx-guide-evaluate.selections",
-            async c => await c.Guide!.EvaluateManyAsync(new[] { new GuideRuleSelection(guideId: "ez-test", ruleId: "rule-sensitive") })),
+            async c => await c.Guide!.EvaluateAsync(new[] { new GuideSelection("ez-test", Array.Empty<string>()) })),
         ["ctx-guide-view.by-id"] = Ctx("ez-full", "ctx-guide-view.by-id",
             async c => await c.Guide!.ViewAsync("ez-test")),
         ["ctx-guide-view.unknown-guide"] = Ctx("ez-full", "ctx-guide-view.unknown-guide",
@@ -544,7 +553,7 @@ public class WireCorpusReplayTests
             {
                 var recorded = body["result"]!["uncategorized"]![0]!;
                 var rule = Assert.Single(view.Result.Uncategorized);
-                Assert.Equal((recorded["id"]!.GetValue<string>(), recorded["outcomeText"]!.GetValue<string>()), (rule.Id, rule.OutcomeText));
+                Assert.Equal((recorded["rule"]!["ruleId"]!.GetValue<string>(), recorded["outcomeText"]!.GetValue<string>()), (rule.Rule.RuleId, rule.OutcomeText));
             })),
         ["ctx-guide-view.marked"] = Ctx("ez-marked", "ctx-guide-view.marked",
             async c => await c.Guide!.ViewAsync(),
@@ -558,31 +567,33 @@ public class WireCorpusReplayTests
             async c => await c.Crosswalk!.DescribeAsync()),
         ["ctx-crosswalk-describe.marked"] = Ctx("ez-marked", "ctx-crosswalk-describe.marked",
             async c => await c.Crosswalk!.DescribeAsync(),
-            Check<IReadOnlyList<JsonElement>>((crosswalks, body) =>
-                Assert.Equal(body["crosswalks"]![0]!["marking"]!.GetValue<string>(), Assert.Single(crosswalks).GetProperty("marking").GetString()))),
+            Check<IReadOnlyList<ContextCrosswalkDescriptor>>((crosswalks, body) =>
+                Assert.Equal(body["crosswalks"]![0]!["marking"]!.GetValue<string>(), Assert.Single(crosswalks).Marking))),
         ["ctx-crosswalk-translate.not-selected"] = Ctx("ez-marked", "ctx-crosswalk-translate.not-selected",
             async c => await c.Crosswalk!.TranslateAsync("ez-gated-to-ez-test", "SENSITIVE / EXPORT"),
             Check<ContextCrosswalkTranslationResult>((r, body) =>
             {
-                var lost = Assert.Single(r.Result.GetProperty("outcomes").EnumerateArray(), o => o.GetProperty("disposition").GetString() == "not-selected");
-                Assert.Equal("handling:open-export", lost.GetProperty("mappingId").GetString());
-                Assert.Empty(lost.GetProperty("targets").EnumerateArray());
-                Assert.DoesNotContain(r.Result.GetProperty("outcomes").EnumerateArray(), o => o.GetProperty("disposition").GetString() == "omit");
+                var outcomes = Assert.IsType<CrosswalkCompletedTranslationResult>(r.Result).Outcomes;
+                var lost = Assert.Single(outcomes, o => o.Disposition == "not-selected");
+                Assert.Equal("handling:open-export", lost.MappingId);
+                Assert.Empty(lost.Targets);
+                Assert.DoesNotContain(outcomes, o => o.Disposition == "omit");
             })),
         ["ctx-crosswalk-translate.translated"] = Ctx("ez-crosswalk", "ctx-crosswalk-translate.translated",
             async c => await c.Crosswalk!.TranslateAsync("ez-test-to-ez-gated", "OPEN"),
             Check<ContextCrosswalkTranslationResult>((r, body) =>
             {
-                Assert.Equal("complete", r.Result.GetProperty("status").GetString());
-                Assert.Equal(body["result"]!["target"]!["rendered"]!.GetValue<string>(), r.Result.GetProperty("target").GetProperty("rendered").GetString());
+                var complete = Assert.IsType<CrosswalkCompletedTranslationResult>(r.Result);
+                Assert.Equal(CrosswalkCompletedTranslationStatus.Complete, complete.Status);
+                Assert.Equal(body["result"]!["target"]!["rendered"]!.GetValue<string>(), complete.Target.Rendered);
             })),
         ["ctx-crosswalk-translate.forbidden"] = Ctx("ez-crosswalk", "ctx-crosswalk-translate.forbidden",
             async c => await c.Crosswalk!.TranslateAsync("ez-test-to-ez-gated", "SENSITIVE"),
             Check<ContextCrosswalkTranslationResult>((r, body) =>
             {
-                Assert.Equal("forbidden", r.Result.GetProperty("status").GetString());
-                Assert.False(r.Result.TryGetProperty("target", out _));
-                Assert.Equal(body["result"]!["forbiddenBy"]![0]!["mappingId"]!.GetValue<string>(), r.Result.GetProperty("forbiddenBy")[0].GetProperty("mappingId").GetString());
+                var forbidden = Assert.IsType<CrosswalkForbiddenTranslationResult>(r.Result);
+                Assert.Equal("forbidden", forbidden.Status);
+                Assert.Equal(body["result"]!["forbiddenBy"]![0]!["mappingId"]!.GetValue<string>(), Assert.IsType<CrosswalkMappingForbidMatch>(forbidden.ForbiddenBy[0]).MappingId);
             })),
         ["ctx-crosswalk-translate.assertions"] = Ctx("ez-full", "ctx-crosswalk-translate.assertions",
             async c => await c.Crosswalk!.TranslateAsync("ez-test-to-ez-gated", new[] { Open })),
@@ -795,13 +806,15 @@ public class WireCorpusReplayTests
             Assert.Equal(recorded.Status, refusal.StatusCode);
             if (recorded.ResponseBody?["code"] is JsonValue code)
                 Assert.Equal(code.GetValue<string>(), refusal.Code);
-            Assert.Equal(recorded.ResponseBody?["detail"]?.GetValue<string>(), refusal.Detail);
-            if (refusal.Code == "guide_not_found")
-                Assert.Equal(EzClassifyClientErrorKind.GuideNotFound, refusal.Kind);
+            Assert.Equal(recorded.ResponseBody?["detail"]?["reason"]?.GetValue<string>(), refusal.Detail?.Reason);
+            Assert.Equal(recorded.ResponseBody?["detail"]?["field"]?.GetValue<string>(), refusal.Detail?.Field);
+            Assert.Equal(recorded.ResponseBody?["detail"]?["resource"]?["id"]?.GetValue<string>(), refusal.Detail?.Resource?.Id);
+            if (refusal.Code == "NOT_FOUND")
+                Assert.Equal(EzClassifyClientErrorKind.NotFound, refusal.Kind);
             if (refusal.Code == "WORK_LIMIT")
             {
                 Assert.Equal(EzClassifyClientErrorKind.WorkLimit, refusal.Kind);
-                Assert.Equal("workLimit: " + refusal.WorkLimit?.ToWire(), refusal.Detail);
+                Assert.Equal(refusal.WorkLimit?.ToWire(), refusal.Detail?.Limit);
             }
             Assert.Equal(Replayer.StableJson(recorded.ResponseBody), Replayer.StableJson(JsonNode.Parse(Assert.IsType<string>(refusal.ResponseBody))));
             return;

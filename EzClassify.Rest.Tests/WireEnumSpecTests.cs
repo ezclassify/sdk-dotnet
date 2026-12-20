@@ -22,25 +22,36 @@ public class WireEnumSpecTests
     /// <summary>Each wire enum and the component schema whose <c>enum</c> it mirrors.</summary>
     private static readonly IReadOnlyDictionary<Type, string> SpecSchema = new Dictionary<Type, string>
     {
-        [typeof(AccessOperandSource)] = "AccessOperandSource",
+        [typeof(AccessRuleOutcome)] = "AccessRuleResult/outcome",
         [typeof(ArtifactKind)] = "ArtifactKind",
-        [typeof(AuditVerdict)] = "DocumentOverallVerdict",
-        [typeof(Confidence)] = "AssertionConfidence",
+        [typeof(AssertionConfidence)] = "AssertionConfidence",
+        [typeof(CalendarDateSpelling)] = "CalendarDateSpelling",
+        [typeof(ChangeAction)] = "ChangeAction",
+        [typeof(CompositeEncodingFieldType)] = "CompositeEncodingFieldType",
+        [typeof(ConceptNoticeType)] = "ConceptNoticeType",
+        [typeof(ConditionOutcome)] = "ConditionResult/outcome",
         [typeof(ContextSchemeRole)] = "ContextSchemeRole",
+        [typeof(CrosswalkCompletedTranslationStatus)] = "CrosswalkCompletedTranslationStatus",
+        [typeof(CrosswalkDisposition)] = "CrosswalkDisposition",
+        [typeof(CrosswalkSelectionStrategy)] = "CrosswalkSelectionStrategy",
         [typeof(DecisionProposalOrigin)] = "DecisionProposalOrigin",
+        [typeof(DocumentOverallVerdict)] = "DocumentOverallVerdict",
         [typeof(DocumentResponseProfile)] = "DocumentResponseProfile",
-        [typeof(FixAction)] = "FixAction",
         [typeof(FormatHeaderPosition)] = "FormatHeaderPosition",
+        [typeof(FormatSyntaxType)] = "FormatSyntaxType",
         [typeof(GuideCompilationStatus)] = "GuideCompilationStatus",
         [typeof(GuideFactKind)] = "GuideFactKind",
         [typeof(GuideFindingDecision)] = "GuideFindingDecision",
+        [typeof(ProcessingRole)] = "ProcessingRole",
+        [typeof(ReadinessWarning)] = "ReadinessWarning",
+        [typeof(ReadyStatus)] = "ReadyStatus",
         [typeof(RecognitionCorrectionReason)] = "RecognitionCorrectionReason",
         [typeof(RecognitionLimit)] = "RecognitionLimit",
         [typeof(RecognitionStatus)] = "RecognitionStatus",
         [typeof(RenderFormatMode)] = "RenderFormatMode",
         [typeof(ScanStatus)] = "ScanStatus",
-        [typeof(FormatSyntaxType)] = "FormatSyntaxType",
-        [typeof(StructuralRole)] = "ProcessingRole",
+        [typeof(SortType)] = "SortType",
+        [typeof(SuggestionSource)] = "ConceptSuggestion/source",
         [typeof(UnrepresentableFactReason)] = "UnrepresentableFactReason",
         [typeof(UnrepresentableOutputReason)] = "UnrepresentableOutputReason",
         [typeof(WarningKind)] = "WarningKind",
@@ -81,9 +92,11 @@ public class WireEnumSpecTests
     private static IEnumerable<string> SpecEnum(string schema)
     {
         Assert.True(
-            Schemas.Value.Children.TryGetValue(new YamlScalarNode(schema), out var node),
+            Schemas.Value.Children.TryGetValue(new YamlScalarNode(schema.Split('/')[0]), out var node),
             $"vendor/spec/openapi.yaml declares no components.schemas.{schema}.");
         var map = (YamlMappingNode)node;
+        if (schema.Split('/') is [_, var field])
+            map = (YamlMappingNode)map["properties"][field];
         var tokens = map.Children.TryGetValue(new YamlScalarNode("enum"), out var values)
             ? ((YamlSequenceNode)values).Children.Select(value => ((YamlScalarNode)value).Value!)
             : map.Children.TryGetValue(new YamlScalarNode("anyOf"), out var branches)

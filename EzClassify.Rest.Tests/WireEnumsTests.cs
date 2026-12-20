@@ -19,7 +19,7 @@ public class WireEnumsTests
     private const string Unseen = "value-added-by-a-newer-server";
 
     /// <summary>Every exported extensible wire enum in the contract assembly.</summary>
-    internal static IReadOnlyList<Type> ExtensibleEnums { get; } = typeof(Confidence).Assembly.GetExportedTypes()
+    internal static IReadOnlyList<Type> ExtensibleEnums { get; } = typeof(AssertionConfidence).Assembly.GetExportedTypes()
         .Where(type => type.IsValueType && !type.IsEnum
             && type.GetProperty("IsKnown", BindingFlags.Public | BindingFlags.Instance) is not null)
         .OrderBy(type => type.Name, StringComparer.Ordinal)
@@ -76,8 +76,8 @@ public class WireEnumsTests
     [Fact]
     public void TheSweepSeesEveryWireEnum()
     {
-        Assert.Equal(22, ExtensibleEnums.Count);
-        Assert.Contains(typeof(Confidence), ExtensibleEnums);
+        Assert.Equal(33, ExtensibleEnums.Count);
+        Assert.Contains(typeof(AssertionConfidence), ExtensibleEnums);
         Assert.Contains(typeof(ArtifactKind), ExtensibleEnums);
         Assert.DoesNotContain(typeof(RenderPreservation), ExtensibleEnums);
     }
@@ -131,12 +131,13 @@ public class WireEnumsTests
         var type = Named(name);
         foreach (var value in KnownValues(type))
         {
-            var upper = Construct(type, ToWire(value).ToUpperInvariant());
-            Assert.NotEqual(value, upper);
-            Assert.False(IsKnown(upper));
+            var token = ToWire(value);
+            var alternate = Construct(type, token.ToUpperInvariant() == token ? token.ToLowerInvariant() : token.ToUpperInvariant());
+            Assert.NotEqual(value, alternate);
+            Assert.False(IsKnown(alternate));
             Assert.Equal(value.GetHashCode(), Construct(type, ToWire(value)).GetHashCode());
             Assert.True((bool)type.GetMethod("op_Equality")!.Invoke(null, new[] { value, Construct(type, ToWire(value)) })!);
-            Assert.True((bool)type.GetMethod("op_Inequality")!.Invoke(null, new[] { value, upper })!);
+            Assert.True((bool)type.GetMethod("op_Inequality")!.Invoke(null, new[] { value, alternate })!);
         }
     }
 
@@ -182,12 +183,12 @@ public class WireEnumsTests
     [Fact]
     public void KnownValuesReadNaturallyAtTheCallSite()
     {
-        Assert.Equal(Confidence.Certain, Confidence.Parse("certain"));
+        Assert.Equal(AssertionConfidence.Certain, AssertionConfidence.Parse("certain"));
         Assert.Equal("xml-attributes", FormatSyntaxType.XmlAttributes.ToWire());
         Assert.Equal("resource-limit", ScanStatus.ResourceLimit.ToString());
         Assert.True(ArtifactKind.TryParse("crosswalk", out var crosswalk));
         Assert.Equal(ArtifactKind.Crosswalk, crosswalk);
-        Assert.False(new Confidence("probable").IsKnown);
+        Assert.False(new AssertionConfidence("probable").IsKnown);
         Assert.Throws<ArgumentException>(() => RenderFormatMode.Parse("stacked"));
     }
 

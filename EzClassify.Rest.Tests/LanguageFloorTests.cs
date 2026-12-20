@@ -18,7 +18,7 @@ public class LanguageFloorTests
 
         Assert.Equal("level", fact.CategoryId);
         Assert.Equal("CONFIDENTIAL", fact.ConceptId);
-        Assert.Equal(Confidence.Certain, fact.Confidence);
+        Assert.Equal(AssertionConfidence.Certain, fact.Confidence);
         Assert.Equal("user", fact.Source);
         Assert.Equal("text", fact.Value);
         Assert.Equal("rule-1", fact.SourceRule);
@@ -28,7 +28,7 @@ public class LanguageFloorTests
     [Fact]
     public void GuideInputsBuiltInCSharp73CarryTheirMembers()
     {
-        Assert.Equal(("guide-1", "rule-1"), (RequestRecords.Selection().GuideId, RequestRecords.Selection().RuleId));
+        Assert.Equal(("guide-1", "rule-1"), (RequestRecords.Selection().GuideId, Assert.Single(RequestRecords.Selection().RuleIds)));
 
         var determinations = RequestRecords.Determinations();
         var finding = Assert.Single(determinations.Findings);

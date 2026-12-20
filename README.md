@@ -28,7 +28,7 @@ The package targets `netstandard2.0` and also ships a `net8.0` build. CI builds 
 Start the free developer runtime. It is one container that serves the built-in Contexts, such as `capco-demo` and `cedar-valley`, over real HTTP, with no license, credentials or account.
 
 ```sh
-docker run --rm -p 3000:8080 ghcr.io/ezclassify/developer-runtime
+docker run --rm -p 3000:8080 ghcr.io/ezclassify/dev
 ```
 
 Then connect with the normal client. The Context is `cedar-valley`, version `1.0.0`, and the runtime asks for no credentials.
@@ -42,7 +42,7 @@ using var ctx = await EzClassifyClient.ConnectAsync(
 var result = (await ctx.Scheme!.ProcessAsync("INTERNAL")).Result;
 Console.WriteLine($"{result.Rendered} valid={result.Valid}");
 
-var decision = (await ctx.Access!.CheckByMarkingAsync("CONFIDENTIAL", "{}")).Result;
+var decision = (await ctx.Access!.CheckAsync("CONFIDENTIAL", "{}")).Result;
 Console.WriteLine($"granted={decision.Granted}");
 ```
 
@@ -74,19 +74,20 @@ var overall = (await ctx.Scheme.AggregateAsync(new[]
 })).Result;
 Console.WriteLine(overall.Rendered);
 
-var decision = (await ctx.Access!.CheckByMarkingAsync(
+var decision = (await ctx.Access!.CheckAsync(
     "SECRET//NOFORN", """{"clearance":"SECRET","nationality":"GBR"}""")).Result;
 Console.WriteLine($"granted={decision.Granted}");
 foreach (var rule in decision.Rules)
-    if (!rule.Skipped) Console.WriteLine($"  {rule.Name}: {rule.Granted}");
+    if (rule.Outcome != AccessRuleOutcome.NotApplicable)
+        Console.WriteLine($"  {rule.Name}: {rule.Outcome}");
 ```
 
 ```text
 SECRET//NOFORN valid=True
 SECRET//REL TO USA, GBR
 granted=False
-  Clearance level: True
-  NOFORN: USA nationality claim required (demo): False
+  Clearance level: granted
+  NOFORN: USA nationality claim required (demo): denied
 ```
 
 A SECRET-cleared user with a GBR nationality claim is denied a NOFORN document.
@@ -133,9 +134,9 @@ Pass a concrete version to pin one, or omit the version to let the server choose
 
 The bound client caches repeated scheme `Process`, `Validate`, `Explain`, `Suggest`, `SuggestForCategories`, `Aggregate`, `AggregateAssertions`, `Scan`, `Render`, `DescribeConcept`, `Diff`, `ApplyPreset` and `ViewAsync` results, plus `Guide.ViewAsync`, `Access.Rules` and `Crosswalk.DescribeAsync`. The scheme reads (`SummaryAsync`, `ConceptsAsync`, `CategoriesAsync`, `FormatsAsync`, `ScopesAsync` and `LabelPresetsAsync`) reach the server once each and are then held with the connection. They are always read at a concrete version: the one you connected with, or with `latest` or no version, the one the Context description names. Callers that race the first read of the description or of one scheme read share one request. Everything else reaches the server on every call: guide scan and evaluation, `CheckCoverage`, `Notices`, `DescribeRequirements`, crosswalk translation, and document audit, decision and assessment.
 
-Every field of a request is part of its cache key, so two `ProcessAsync` calls that name different `outputs` or `suggestFor` are two entries. The operation is part of the key too: `ExplainAsync` and `ProcessAsync` never share an entry, and neither do `Access.CheckAsync` and `Access.CheckByMarkingAsync`. Identical concurrent calls share one request. Canceling one caller's `CancellationToken` settles only that caller; the request itself is canceled when its last caller has gone, and a cancellation after the answer arrived evicts nothing. A failed call is not cached, and neither is a 200 that is missing a member the contract requires: the next call retries. Results are read-only, so changing the collections in one caller's result cannot change what another caller, or a later cached read, receives.
+Every field of a request is part of its cache key, so two `ProcessAsync` calls that name different `outputs` or `suggestFor` are two entries. The operation is part of the key too: `ExplainAsync` and `ProcessAsync` never share an entry, and access decisions always reach the server. Identical concurrent calls share one request. Canceling one caller's `CancellationToken` settles only that caller; the request itself is canceled when its last caller has gone, and a cancellation after the answer arrived evicts nothing. A failed call is not cached, and neither is a 200 that is missing a member the contract requires: the next call retries. Results are read-only, so changing the collections in one caller's result cannot change what another caller, or a later cached read, receives.
 
-Each client holds up to 500 results. A concrete Context version keeps results until eviction. An omitted version or `latest` bounds their lifetime instead: five minutes generally, two minutes for scan, and one hour for concept descriptions, access rules and the crosswalk inventory. These lifetimes are fixed. Every answer names the composition that produced it in `X-EzClassify-Resolved-Composition`, error answers included, and when one names a different composition than the client has seen, the client drops its cached results, the held description and the held scheme reads, whether the version is pinned or not. That holds for any composition other than the last one seen, an earlier one included. The answer that noticed the move is kept under the new composition; anything else in flight across the move reaches its caller and is not kept. A 401, or the 404 with exactly `{"error":"not_found"}` that a deployment running authentication sends an unauthenticated caller, clears the cached results. A 404 that names a missing resource, such as `guide_not_found`, leaves them alone and is not cached. Call `ctx.ClearCache()` for fresh results; the description and the scheme reads stay. Pass `new ContextCacheOptions { Enabled = false }` when you connect to stop caching results for that client.
+Each client holds up to 500 results. A concrete Context version keeps results until eviction. An omitted version or `latest` bounds their lifetime instead: five minutes generally, two minutes for scan, and one hour for concept descriptions, access rules and the crosswalk inventory. These lifetimes are fixed. Every answer names the composition that produced it in `X-EzClassify-Resolved-Composition`, error answers included, and when one names a different composition than the client has seen, the client drops its cached results, the held description and the held scheme reads, whether the version is pinned or not. That holds for any composition other than the last one seen, an earlier one included. The answer that noticed the move is kept under the new composition; anything else in flight across the move reaches its caller and is not kept. A 401, or the 404 with exactly `{"code":"NOT_FOUND","message":"Not found."}` that a deployment running authentication sends an unauthenticated caller, clears the cached results. A 404 that names a missing resource, such as `guide_not_found`, leaves them alone and is not cached. Call `ctx.ClearCache()` for fresh results; the description and the scheme reads stay. Pass `new ContextCacheOptions { Enabled = false }` when you connect to stop caching results for that client.
 
 `await ctx.DescribeContextAsync()` returns what the Context is made of: the composed scheme, every scheme it holds with its selector and roles, the guides, the access policy, and the crosswalks, each with the version the Context declares and the concrete version that answered. Record these when you need to say which artifacts a decision was made against. Connecting reads the description and nothing else, and the client holds it, so this call costs no request and `ClearCache()` does not drop it. It is read again only after the composition moves.
 
@@ -160,17 +161,36 @@ Cache options are fixed when the client connects. Scope each client to one calle
 
 Results that describe a marking carry everything cheap to compute alongside it. `ValidateResult`, `ProcessResult` and `AggregateResult` each expose a `Notices` list, always present and empty when the marking carries none, so reading the notices for a marking does not take a second round trip. `Scheme.NoticesAsync` remains for the case where you hold assertions without a result.
 
-Scheme operations that read a marking take their format choices as named options, under the same names the wire uses. `inputFormat` says what the input is read as: one of the scheme's formats, or for a scheme that declares surfaces, a view, a `surface/view` address, or one of a view's forms. Leave it out and recognition works it out, then reports what it read the text as in `Recognition.InputFormat` and, for a scheme that declares surfaces, whether the text is spelled as a whole or a part in `Recognition.Role`. `outputFormat` picks the output the result is written in. A scheme without surfaces defaults to its default format. A scheme that declares surfaces names its outputs `surface/view`, such as `sensitivity/short`, and leaving `outputFormat` out writes each surface in its default for the marking's role, so a part and a whole can come back in different views, unless one default writes every other surface's scope beside its own, which is then written alone. An output you name is always written alone. `surface` names which of the scheme's scopes the input is, for a fragment such as a portion; leave it out and the input is treated as a whole marking. `RenderAsync` and `ApplyPresetAsync` only produce output, so they take `outputFormat` alone.
+Use `inputFormat` to specify how the scheme reads text. Omit it for automatic recognition. The result reports the detected format in `Recognition.InputFormat`. Use `outputFormat` to request one format or `surface/view` address. Omit it for the default output for the marking's role.
 
-The defaults are in the scheme's metadata, so a picker does not have to guess them. For a scheme that declares surfaces, `SummaryAsync()` reports `DefaultPartRenderFormat` and `DefaultWholeRenderFormat`, and each entry `FormatsAsync()` returns lists in `DefaultFor` the roles it is the default for and in `Role` the role it is a view of. A scheme without surfaces has one default, `DefaultRenderFormat`, and its formats carry neither.
+The `role` is `ProcessingRole.Whole` or `ProcessingRole.Part`. A `scope` narrows evaluation to one scheme scope. Omitting `scope` judges the complete marking and lets suggestions cover all scopes. A field that edits only the default scope should pass `summary.DefaultScope`.
 
-The rest of each request's optional fields are named options too, under their wire names: `assertions`, `outputs`, and `suggestFor` on `ProcessAsync`; `assertions` on `ExplainAsync`; and `includeGated` on both `SuggestAsync` overloads. Fields that carry a JSON object take it as a JSON string, the way `userAttributesJson` does, so `contextJson` on validate, process, explain, aggregate, and the access checks is forwarded as written. `ValidateAsync`, `ProcessAsync`, and `ExplainAsync` also take `parts`, the part markings the whole must cover: a part the whole does not cover is an error, and every proposed fix and rank floor is worked out against the whole and those parts together. An option you leave null stays off the wire and the server applies its default; `false` is sent.
+`SummaryAsync()` reports `DefaultOutputFormat`, `DefaultPartOutputFormat`, `DefaultWholeOutputFormat` and the available `RoleFormats`. `FormatsAsync()` gives the roles for each format under `DefaultFor`.
+
+`ProcessAsync` and `ExplainAsync` accept marking text, assertions or both. `ValidateAsync` and `SuggestAsync` take one source per call. For a part, set `document.Whole` to a `MarkingInput` that carries its text, assertions or both. For a whole, set `document.Parts` to the part markings. An empty list still applies document requirements. Omit the list to judge the marking on its own.
+
+```csharp
+var part = await ctx.Scheme!.ValidateAsync("(INTERNAL)",
+    role: ProcessingRole.Part,
+    document: new MarkingDocument { Whole = new MarkingInput { Marking = "INTERNAL" } });
+
+var marking = await ctx.Scheme.ProcessAsync("INTERNAL",
+    document: new MarkingDocument { Parts = Array.Empty<string>() });
+```
+
+`CheckCoverageAsync(whole, parts)` compares one whole with its parts. `AggregateAsync` combines text markings and `AggregateAssertionsAsync` combines sets of assertions. The default role is whole. For access checks, `environmentJson` carries additional attributes as a JSON object.
+
+`Guide.EvaluateAsync` takes one `GuideSelection` per guide, each with its guide id and a list of selected rule ids. The result's `Targets` give each scheme's rendered marking and the effective markings it combines.
 
 The scheme reads answer with the view types a local engine's scheme view carries: `ConceptsAsync` returns `ConceptView`, `CategoriesAsync` returns `CategoryView`, `FormatsAsync` returns `FormatView`, `LabelPresetsAsync` returns `LabelPresetView`, and `ScopesAsync` returns `SchemeScope` entries in declaration order, empty when the scheme declares none. They read the scheme of the view they are called on.
 
-Requests are closed. The server answers 400 with code `INVALID_INPUT` to a query parameter or body field the operation does not declare, and `Detail` names it, as in `query: scheme`. The client sends only declared ones.
+The service rejects undeclared request members and query parameters with `INVALID_INPUT`.
 
-Errors surface as `EzClassifyClientException` with the HTTP status code when one was received. `Kind` names the refusals worth branching on: `InvalidInput` (400, code `INVALID_INPUT`), `BodyLimit` (413, code `BODY_LIMIT`: the request body is over the deployment's size limit), `WorkLimit` (413, code `WORK_LIMIT`: the call reached the deployment's work ceiling, and `WorkLimit` names the limit, such as `RecognitionLimit.InputLength`), `Unavailable` (503: the server is busy or a Context source is briefly down, with `RetryAfter` when the `Retry-After` header named a wait), `Deadline` (504: the deployment's own time limit for one request) and `GuideNotFound` (404, code `guide_not_found`: the Context holds no guide with the `guideId` you sent, a blank one included; it never falls back to another guide). A `guideId` goes out exactly as you pass it. Everything else is `Other`. The two limits answer the same request the same way every time, so send less rather than retrying. A 200 whose body the contract does not allow, such as one missing a required member at any depth, throws `JsonException` instead, and its `Path` names the member, such as `$.contexts` or `$.result.assessment`. That holds for every call, health and discovery included. Any operation can answer 429 when the rate limit is spent, and the wait the server asks for is on `RetryAfter`, a `TimeSpan?` read from the `Retry-After` header and, when that is absent, the body's `retryAfter`. It is null when the server named no wait, and on every status but 429 and 503. The client never waits or retries by itself, so how long to back off, and whether to retry at all, is your decision.
+An `EzClassifyClientException` carries the HTTP status, the server's `Code`, structured `Detail`, and the response's `RequestId`. Use `Kind` to handle known codes. An unfamiliar code has kind `Other` and retains its original spelling. `Detail.Field` is a JSON pointer into the request body. `Detail.Parameter` names a path or query parameter. A missing resource can be identified by `Detail.Resource.Kind` and `Detail.Resource.Id`.
+
+For a rate limit, `RetryAfter` uses the `Retry-After` header or the number of seconds in the response body. A busy service can send the header on 503. The SDK never retries a call automatically.
+
+Subscribe to `client.ResponseReceived` for the `X-Request-Id` of each HTTP response. Cache hits raise no event. A document containing an unpaired UTF-16 surrogate fails locally with code `INVALID_INPUT`, reason `invalid-unicode` and field `/text`. No request is sent and no HTTP status or request id is assigned.
 
 ```csharp
 try
@@ -199,7 +219,7 @@ var other = description.Schemes[1].Selector;
 var result = await ctx.Schemes!.Get(other).ProcessAsync(markingText);
 ```
 
-Every call on the view sends the key as `?scheme=`, including the label presets and `ApplyPresetAsync`, so a marking is read and written in that scheme. Its cached results are kept apart from every other scheme's, and the same key returns the same view. A key the Context does not hold is not replaced with the primary: each call fails with the server's 404, code `scheme_not_found`.
+Every call on the view sends the key as `?scheme=`, including the label presets and `ApplyPresetAsync`, so a marking is read and written in that scheme. Its cached results are kept apart from every other scheme's, and the same key returns the same view. A key the Context does not hold is not replaced with the primary: each call fails with the server's 404, code `NOT_FOUND`.
 
 ## Guide findings and decisions
 
@@ -278,7 +298,7 @@ A composer sends what was typed together with the facts already picked, names th
 var typed = "FINANCIAL INFORMATION";
 var pickedSoFar = new[]
 {
-    new Assertion("level", "CONFIDENTIAL", Confidence.Certain, "user"),
+    new Assertion("level", "CONFIDENTIAL", AssertionConfidence.Certain, "user"),
 };
 
 var keystroke = (await ctx.Scheme.ProcessAsync(
@@ -295,15 +315,17 @@ var options = keystroke.SuggestionsFor!["level"].Suggestions;
 
 Inputs and results are sealed records. The members a record requires go through its constructor, as `Assertion` is built above, and a reference-typed one refuses null. The optional members are settable properties that start null; set them in an object initializer. A member a later release adds is optional, so code that builds these records keeps compiling. Building and reading them works from C# 7.3, the default for a .NET Framework project.
 
-An error about text the engine could not read may carry `DidYouMean`, the ids of the concepts the text was likely meant as, for a program to act on. The message says the same in words. It is a hint, not a fix: only `ProposedFixes` are proven.
+Each validation error has an `Id` unique within its report, a `Kind` and a `Message`. `RuleId` identifies an authored rule or requirement. `DidYouMean` offers category-qualified alternatives. A proven fix lists the error ids it clears in `Resolves`. Other errors can still remain.
 
-`ExplainAsync` takes what `ProcessAsync` takes, apart from `outputs` and `suggestFor`, and returns the trace instead: what was read, repaired, inferred and found wrong, and what was written. It is for the moment someone asks why.
+Scan spans count UTF-8 bytes in the exact input text, with an exclusive end. Use `Utf8Offsets.Slice(text, span)` for one span or `new Utf8OffsetMap(text)` for many. A scan match carries `Validation`. On an unread mark, `Errors == null` means the mark was discovered but not evaluated. An empty list means it was evaluated and no errors were reported.
 
-`SuggestAsync` takes either text or an `IEnumerable<Assertion>`, as separate overloads. An empty string and an empty sequence are valid supplied inputs; null is refused before transport. Only the text overload accepts `inputFormat`. The facts overload sends `assertions` without synthesizing `input` or `inputFormat`. Both forward `outputFormat`, `filter`, `surface`, and `includeGated` unchanged.
+`ExplainAsync` takes what `ProcessAsync` takes, apart from `outputs`, `suggestFor` and `evaluateConditions`, and returns the trace instead: what was read, repaired, inferred and found wrong, and what was written. It is for the moment someone asks why.
 
-`Assertion.Source` is an open string. Labels such as `stated` and private host labels are preserved alongside the values and provenance supplied by the caller. The engine assigns `infer`, `default`, `context`, and `repair` when appropriate; a `sourceRule` records rule derivation. The client forwards these fields without applying local classification policy.
+`SuggestAsync` takes either text or an `IEnumerable<Assertion>`, as separate overloads. An empty string and an empty sequence are valid supplied inputs; null is refused before transport. Only the text overload accepts `inputFormat`. The facts overload sends `assertions` without sending `marking` or `inputFormat`. Both forward `outputFormat`, `filter`, `scope`, and `includeGated` unchanged.
 
-A failed Context binding and a missing concept both preserve the server's HTTP status and full `ResponseBody` in `EzClassifyClientException`. `Code` and `Detail` retain the operation-specific refusal, so a `conceptId: NOPE` detail is not treated as a missing Context. A resource refusal retains cached answers; a 401 or a denial-shaped 404 clears them.
+`Assertion.Source` preserves labels such as `stated`, `infer`, `whole` and labels supplied by the host. `SourceRule` identifies an authored rule. `SourceCode` identifies an engine cause.
+
+A resource refusal retains cached answers. A 401 or a concealed 404 clears them.
 
 ## Versioning
 
@@ -326,10 +348,10 @@ try
 {
     using var ctx = await EzClassifyClient.ConnectAsync(
         "http://localhost:3000", "cedar-valley", "1.0.0");
-    var decision = (await ctx.Access!.CheckByMarkingAsync("CONFIDENTIAL", "{}")).Result;
+    var decision = (await ctx.Access!.CheckAsync("CONFIDENTIAL", "{}")).Result;
     Console.WriteLine($"granted={decision.Granted}");
     foreach (var rule in decision.Rules)
-        Console.WriteLine($"{rule.Rule.RuleId} {rule.Granted} {rule.Reason}");
+        Console.WriteLine($"{rule.Rule.RuleId} {rule.Outcome} {rule.Reason}");
 }
 catch (EzClassifyClientException error)
 {

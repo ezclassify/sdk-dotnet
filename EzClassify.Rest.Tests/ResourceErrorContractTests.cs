@@ -8,8 +8,8 @@ namespace EzClassify.Tests;
 public class ResourceErrorContractTests
 {
     [Theory]
-    [InlineData("""{"error":"concept_not_found","code":"NOT_FOUND","detail":"conceptId: NOPE"}""", false)]
-    [InlineData("""{"error":"not_found"}""", true)]
+    [InlineData("""{"code":"NOT_FOUND","message":"Unknown concept.","detail":{"resource":{"kind":"concept","id":"NOPE"}}}""", false)]
+    [InlineData("""{"code":"NOT_FOUND","message":"Not found."}""", true)]
     public async Task ResourceAndAuthentication404KeepTheirPayloadAndCacheMeaning(string body, bool clearsCache)
     {
         var (client, handler) = await CtxClientFactory.ConnectAsync(new()
@@ -24,8 +24,8 @@ public class ResourceErrorContractTests
             var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => scheme.DescribeConceptAsync("NOPE", "level"));
             Assert.Equal(404, error.StatusCode);
             Assert.Equal(body, error.ResponseBody);
-            Assert.Equal(clearsCache ? null : "NOT_FOUND", error.Code);
-            Assert.Equal(clearsCache ? null : "conceptId: NOPE", error.Detail);
+            Assert.Equal("NOT_FOUND", error.Code);
+            Assert.Equal(clearsCache ? null : "NOPE", error.Detail?.Resource?.Id);
             var before = handler.Requests.Count;
             await scheme.SuggestAsync("");
             Assert.Equal(before + (clearsCache ? 1 : 0), handler.Requests.Count);
@@ -35,14 +35,14 @@ public class ResourceErrorContractTests
     [Fact]
     public async Task ContextBinding404KeepsContextIdentity()
     {
-        const string body = """{"error":"context_not_found","code":"NOT_FOUND","detail":"contextId: missing"}""";
+        const string body = """{"code":"NOT_FOUND","message":"Unknown Context.","detail":{"resource":{"kind":"context","id":"missing"}}}""";
         var handler = new CtxMockHandler(new() { ["/ctx/"] = (HttpStatusCode.NotFound, body) });
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://replay.invalid/") };
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => EzClassifyClient.ConnectAsync(http, "missing", "1.0.0"));
         Assert.Equal(404, error.StatusCode);
         Assert.Equal(body, error.ResponseBody);
         Assert.Equal("NOT_FOUND", error.Code);
-        Assert.Equal("contextId: missing", error.Detail);
+        Assert.Equal("missing", error.Detail?.Resource?.Id);
         Assert.Single(handler.Requests);
     }
 }

@@ -12,7 +12,7 @@ namespace EzClassify.CSharp73
         /// <summary>A stated fact with every optional member set.</summary>
         public static Assertion Fact()
         {
-            return new Assertion("level", "CONFIDENTIAL", Confidence.Certain, "user")
+            return new Assertion("level", "CONFIDENTIAL", AssertionConfidence.Certain, "user")
             {
                 Value = "text",
                 SourceRule = "rule-1",
@@ -21,9 +21,9 @@ namespace EzClassify.CSharp73
         }
 
         /// <summary>A guide rule picked for a scan.</summary>
-        public static GuideRuleSelection Selection()
+        public static GuideSelection Selection()
         {
-            return new GuideRuleSelection("guide-1", "rule-1");
+            return new GuideSelection("guide-1", new[] { "rule-1" });
         }
 
         /// <summary>A reviewer's determinations, with one finding and one manual selection.</summary>
@@ -45,6 +45,24 @@ namespace EzClassify.CSharp73
                 ProposalOrigin = DecisionProposalOrigin.AnalystAuthored,
             };
             return new GuideDeterminationInput(new[] { finding }, new[] { manual });
+        }
+
+        /// <summary>Parts supplied with a whole, including a document with no parts yet.</summary>
+        public static MarkingDocument Document()
+        {
+            return new MarkingDocument { Parts = new string[0] };
+        }
+
+        /// <summary>The containing whole of a part being aggregated.</summary>
+        public static AggregateDocument Aggregate()
+        {
+            return new AggregateDocument { Whole = new MarkingInput { Marking = "INTERNAL" } };
+        }
+
+        /// <summary>Other markings to consider when scanning a field.</summary>
+        public static ScanDocumentMarkings Scan()
+        {
+            return new ScanDocumentMarkings { Whole = new MarkingInput { Marking = "INTERNAL" } };
         }
 
         /// <summary>The person applying guidance, as the host identified them.</summary>

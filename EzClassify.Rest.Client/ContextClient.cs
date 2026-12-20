@@ -36,7 +36,7 @@ public sealed class ContextSchemes
     /// lists for the scheme, and the server is the authority on it. It is sent
     /// as given and never replaced with the primary: a key the Context does not
     /// hold fails each call with the server's not-found error, code
-    /// <c>scheme_not_found</c>.</para>
+    /// <c>NOT_FOUND</c>.</para>
     /// </summary>
     /// <param name="key">Context-local key of the scheme.</param>
     /// <returns>The view bound to that scheme.</returns>
@@ -84,12 +84,12 @@ public sealed class ContextSchemeOps
     /// <summary>
     /// Process a marking for someone who is writing it: the author's call.
     ///
-    /// <para><paramref name="input"/> is what was typed and
+    /// <para><paramref name="marking"/> is what was typed and
     /// <paramref name="assertions"/> the facts already chosen. The server
     /// settles the two together as one marking, which is what a composer sends
     /// on each keystroke, and either may be empty.</para>
     ///
-    /// <para>The answer is everything <see cref="ValidateAsync(string, string?, string?, string?, IEnumerable{string}?, string?, CancellationToken)"/>
+    /// <para>The answer is everything <see cref="ValidateAsync(string, string?, string?, string?, ProcessingRole?, MarkingDocument?, CancellationToken)"/>
     /// answers, settled the same way, plus the corrections to the text, the fix
     /// paths the server has proven, a rendering for each output named in
     /// <paramref name="outputs"/> and, when <paramref name="suggestFor"/> names
@@ -103,40 +103,38 @@ public sealed class ContextSchemeOps
     /// concepts, so a caller does not follow up with a separate notices
     /// call.</para>
     /// </summary>
-    /// <param name="input">What was typed. Empty when <paramref name="assertions"/> carries the marking alone.</param>
+    /// <param name="marking">What was typed. Empty when <paramref name="assertions"/> carries the marking alone.</param>
     /// <param name="outputFormat">Optional output the returned marking is written in: a format id, or for a scheme that declares surfaces, a <c>surface/view</c> address or a view id. Omitted, the scheme's default format, or for a scheme that declares surfaces, each surface the result writes in its default for the marking's role, or the one default that writes every other surface's scope beside its own, alone. A named output is written alone. It selects output only and never narrows what may be read.</param>
-    /// <param name="surface">Optional validation surface, named with one of the scheme's scope ids. Omitted, the marking is evaluated as a whole.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="inputFormat">Optional name for what the text is read as: a format id, or for a scheme that declares surfaces, a view id, a <c>surface/view</c> address, or one of a view's forms. Omitted, recognition works it out and reports the view or format it read the text as in <see cref="RecognitionWithCorrections.InputFormat"/>.</param>
-    /// <param name="assertions">Optional facts already chosen, settled together with <paramref name="input"/> as one marking.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> marks the input as a portion of the given whole marking. Omitted, the input is treated as a whole marking.</param>
-    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Every proposed fix and every rank floor is worked out against the whole and these parts together, so a raise never lands below what a part needs. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Absent, the marking is judged on its own. A list, even an empty one, makes it the whole of the document those parts belong to, so the document's own whole requirements apply too. With <paramref name="surface"/>, they apply only to the categories the call states: those on that surface, and those on the scopes of any facts handed in with it.</param>
+    /// <param name="assertions">Optional facts already chosen, settled together with <paramref name="marking"/> as one marking.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">The containing whole or, for a whole marking, its parts. An empty parts list applies document requirements.</param>
     /// <param name="outputs">The outputs to write into <see cref="ProcessResult.Renders"/>, each spelled exactly as a key of it is: a <c>surface/view</c> address for a scheme that declares surfaces, a format id otherwise. Omitted or empty, it is empty. The server refuses an output the scheme does not declare.</param>
     /// <param name="evaluateConditions">Named conditions to evaluate in request order.</param>
     /// <param name="suggestFor">Category ids to answer picker options for, in <see cref="ProcessResult.SuggestionsFor"/>. Omitted, nothing is suggested and that property is null. The server refuses a category the scheme does not declare.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the process result.</returns>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeProcessResult> ProcessAsync(
-        string input,
+        string? marking = null,
         string? outputFormat = null,
-        string? surface = null,
+        string? scope = null,
         string? inputFormat = null,
         IEnumerable<Assertion>? assertions = null,
-        string? contextJson = null,
-        IEnumerable<string>? parts = null,
+        ProcessingRole? role = null,
+        MarkingDocument? document = null,
         IEnumerable<string>? outputs = null,
         IEnumerable<string>? suggestFor = null,
         IEnumerable<string>? evaluateConditions = null,
         CancellationToken cancellationToken = default)
     {
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
-        var body = CtxPayload.AuthorBody(input, outputFormat, surface, inputFormat, assertions, contextDoc, parts);
+        var body = CtxPayload.AuthorBody(marking, outputFormat, scope, inputFormat, assertions, role, document);
         CtxPayload.PutIfSet(body, "outputs", outputs);
         CtxPayload.PutIfSet(body, "suggestFor", suggestFor);
         CtxPayload.PutIfSet(body, "evaluateConditions", evaluateConditions);
         return await _client.CachedPostCtxAsync("scheme.process", Route("scheme/process"),
-            body, ContextResultParser.ParseContextSchemeProcessResult, cancellationToken).ConfigureAwait(false);
+            body, response => ResultParser.Parse(WireReader.ReadContextSchemeProcessResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -154,30 +152,28 @@ public sealed class ContextSchemeOps
     /// paths and corrections to the text are for an author, and come from
     /// <see cref="ProcessAsync"/>.</para>
     /// </summary>
-    /// <param name="input">Marking text to judge.</param>
-    /// <param name="surface">Optional validation surface, named with one of the scheme's scope ids. Omitted, the marking is evaluated as a whole.</param>
+    /// <param name="marking">Marking text to judge.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="outputFormat">Optional output the returned marking is written in: a format id, or for a scheme that declares surfaces, a <c>surface/view</c> address or a view id. Omitted, the scheme's default format, or for a scheme that declares surfaces, each surface the result writes in its default for the marking's role, or the one default that writes every other surface's scope beside its own, alone. A named output is written alone. It selects output only and never narrows what may be read.</param>
     /// <param name="inputFormat">Optional name for what the text is read as: a format id, or for a scheme that declares surfaces, a view id, a <c>surface/view</c> address, or one of a view's forms. Omitted, recognition works it out and reports the view or format it read the text as in <see cref="RecognitionResult.InputFormat"/>.</param>
-    /// <param name="parts">Part markings the whole must cover. The whole is judged as covering them: a part it does not cover is an error, and so is a part that does not read as a marking. Each entry is a marking in one of the scheme's part formats, or any format the scheme reads. Absent, the marking is judged on its own. A list, even an empty one, makes it the whole of the document those parts belong to, so the document's own whole requirements apply too.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> judges the input as a portion of the given whole marking. Omitted, the input is judged as a whole marking.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">The containing whole or, for a whole marking, its parts. An empty parts list applies document requirements.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying what validate answers.</returns>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeValidateResult> ValidateAsync(
-        string input,
-        string? surface = null,
+        string marking,
+        string? scope = null,
         string? outputFormat = null,
         string? inputFormat = null,
-        IEnumerable<string>? parts = null,
-        string? contextJson = null,
+        ProcessingRole? role = null,
+        MarkingDocument? document = null,
         CancellationToken cancellationToken = default)
     {
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
-        var body = new Dictionary<string, object?> { ["input"] = input };
+        var body = new Dictionary<string, object?> { ["marking"] = marking };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
-        CtxPayload.PutReaderOptions(body, surface, outputFormat, parts, contextDoc);
-        return await _client.CachedPostCtxAsync("scheme.validate", Route("scheme/validate"), body, ContextResultParser.ParseContextSchemeValidateResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutReaderOptions(body, scope, outputFormat, role, document);
+        return await _client.CachedPostCtxAsync("scheme.validate", Route("scheme/validate"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeValidateResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -191,30 +187,28 @@ public sealed class ContextSchemeOps
     /// so there is no input format to name.</para>
     /// </summary>
     /// <param name="assertions">The facts as stated.</param>
-    /// <param name="surface">Optional validation surface, named with one of the scheme's scope ids. Omitted, the marking is evaluated as a whole.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="outputFormat">Optional output the returned marking is written in: a format id, or for a scheme that declares surfaces, a <c>surface/view</c> address or a view id. Omitted, the scheme's default format, or for a scheme that declares surfaces, each surface the result writes in its default for the marking's role.</param>
-    /// <param name="parts">Part markings the whole must cover, judged as on the text overload.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. A marking given as facts has no role unless the context gives one, and one with no role is written as a whole.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">The containing whole or, for a whole marking, its parts. An empty parts list applies document requirements.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying what validate answers.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="assertions"/> is null.</exception>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeValidateResult> ValidateAsync(
         IEnumerable<Assertion> assertions,
-        string? surface = null,
+        string? scope = null,
         string? outputFormat = null,
-        IEnumerable<string>? parts = null,
-        string? contextJson = null,
+        ProcessingRole? role = null,
+        MarkingDocument? document = null,
         CancellationToken cancellationToken = default)
     {
         if (assertions is null) throw new ArgumentNullException(nameof(assertions));
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
-        // The marking travels in exactly one of input and assertions; the route
+        // The marking travels in exactly one of marking and assertions; the route
         // answers 400 to a body carrying both, so there is no empty input here.
         var body = new Dictionary<string, object?> { ["assertions"] = CtxPayload.Assertions(assertions) };
-        CtxPayload.PutReaderOptions(body, surface, outputFormat, parts, contextDoc);
-        return await _client.CachedPostCtxAsync("scheme.validate", Route("scheme/validate"), body, ContextResultParser.ParseContextSchemeValidateResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutReaderOptions(body, scope, outputFormat, role, document);
+        return await _client.CachedPostCtxAsync("scheme.validate", Route("scheme/validate"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeValidateResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -227,62 +221,60 @@ public sealed class ContextSchemeOps
     /// asks why a marking came out the way it did. No other operation returns
     /// the trace.</para>
     /// </summary>
-    /// <param name="input">What was typed. Empty when <paramref name="assertions"/> carries the marking alone.</param>
+    /// <param name="marking">What was typed. Empty when <paramref name="assertions"/> carries the marking alone.</param>
     /// <param name="outputFormat">Optional output the trace's rendered marking is written in, as on <see cref="ProcessAsync"/>.</param>
-    /// <param name="surface">Optional validation surface, named with one of the scheme's scope ids. Omitted, the marking is evaluated as a whole.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="inputFormat">Optional name for what the text is read as, as on <see cref="ProcessAsync"/>. Omitted, recognition works it out.</param>
-    /// <param name="assertions">Optional facts already chosen, settled together with <paramref name="input"/> as one marking.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine.</param>
-    /// <param name="parts">Part markings the whole must cover, judged as on <see cref="ProcessAsync"/>.</param>
+    /// <param name="assertions">Optional facts already chosen, settled together with <paramref name="marking"/> as one marking.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">The containing whole or, for a whole marking, its parts. An empty parts list applies document requirements.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the explanation trace.</returns>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeExplainResult> ExplainAsync(
-        string input,
+        string? marking = null,
         string? outputFormat = null,
-        string? surface = null,
+        string? scope = null,
         string? inputFormat = null,
         IEnumerable<Assertion>? assertions = null,
-        string? contextJson = null,
-        IEnumerable<string>? parts = null,
+        ProcessingRole? role = null,
+        MarkingDocument? document = null,
         CancellationToken cancellationToken = default)
     {
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
-        var body = CtxPayload.AuthorBody(input, outputFormat, surface, inputFormat, assertions, contextDoc, parts);
+        var body = CtxPayload.AuthorBody(marking, outputFormat, scope, inputFormat, assertions, role, document);
         return await _client.CachedPostCtxAsync("scheme.explain", Route("scheme/explain"),
-            body, ContextResultParser.ParseContextSchemeExplainResult, cancellationToken).ConfigureAwait(false);
+            body, response => ResultParser.Parse(WireReader.ReadContextSchemeExplainResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Get the concepts a picker may offer for a partial marking given as text.
     /// Facts use the separate overload; text and facts are never combined.
     /// </summary>
-    /// <param name="input">Partial marking string to complete, including an empty string.</param>
+    /// <param name="marking">Partial marking string to complete, including an empty string.</param>
     /// <param name="outputFormat">Optional output format for suggestion previews.</param>
     /// <param name="filter">Optional substring filter applied to candidate concepts.</param>
-    /// <param name="surface">Optional suggestion surface declared by the scheme.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="inputFormat">Optional format or view the text is read as.</param>
     /// <param name="includeGated">Whether to include candidates with unmet prerequisites.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the suggestions.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="input"/> is null.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="marking"/> is null.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeSuggestResult> SuggestAsync(
-        string input,
+        string marking,
         string? outputFormat = null,
         string? filter = null,
-        string? surface = null,
+        string? scope = null,
         string? inputFormat = null,
         bool? includeGated = null,
         CancellationToken cancellationToken = default)
     {
-        if (input is null) throw new ArgumentNullException(nameof(input));
-        var body = new Dictionary<string, object?> { ["input"] = input };
+        if (marking is null) throw new ArgumentNullException(nameof(marking));
+        var body = new Dictionary<string, object?> { ["marking"] = marking };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
-        PutSuggestOptions(body, outputFormat, filter, surface, includeGated);
+        PutSuggestOptions(body, outputFormat, filter, scope, includeGated);
         return await _client.CachedPostCtxAsync("scheme.suggest", Route("scheme/suggest"), body,
-            ContextResultParser.ParseContextSchemeSuggestResult, cancellationToken).ConfigureAwait(false);
+            response => ResultParser.Parse(WireReader.ReadContextSchemeSuggestResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -292,7 +284,7 @@ public sealed class ContextSchemeOps
     /// <param name="assertions">The caller's facts, including an empty sequence.</param>
     /// <param name="outputFormat">Optional output format for suggestion previews.</param>
     /// <param name="filter">Optional substring filter applied to candidate concepts.</param>
-    /// <param name="surface">Optional suggestion surface declared by the scheme.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="includeGated">Whether to include candidates with unmet prerequisites.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the suggestions.</returns>
@@ -302,23 +294,23 @@ public sealed class ContextSchemeOps
         IEnumerable<Assertion> assertions,
         string? outputFormat = null,
         string? filter = null,
-        string? surface = null,
+        string? scope = null,
         bool? includeGated = null,
         CancellationToken cancellationToken = default)
     {
         if (assertions is null) throw new ArgumentNullException(nameof(assertions));
         var body = new Dictionary<string, object?> { ["assertions"] = CtxPayload.Assertions(assertions) };
-        PutSuggestOptions(body, outputFormat, filter, surface, includeGated);
+        PutSuggestOptions(body, outputFormat, filter, scope, includeGated);
         return await _client.CachedPostCtxAsync("scheme.suggest", Route("scheme/suggest"), body,
-            ContextResultParser.ParseContextSchemeSuggestResult, cancellationToken).ConfigureAwait(false);
+            response => ResultParser.Parse(WireReader.ReadContextSchemeSuggestResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     private static void PutSuggestOptions(Dictionary<string, object?> body,
-        string? outputFormat, string? filter, string? surface, bool? includeGated)
+        string? outputFormat, string? filter, string? scope, bool? includeGated)
     {
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
         CtxPayload.PutIfSet(body, "filter", filter);
-        CtxPayload.PutIfSet(body, "surface", surface);
+        CtxPayload.PutIfSet(body, "scope", scope);
         CtxPayload.PutIfSet(body, "includeGated", includeGated);
     }
 
@@ -336,7 +328,7 @@ public sealed class ContextSchemeOps
     /// <param name="assertions">The caller's full set of chosen assertions.</param>
     /// <param name="categoryIds">Categories to answer for, one entry each in the result.</param>
     /// <param name="outputFormat">Optional format the suggestion previews are rendered in: a format id, or for a scheme that declares surfaces, an output address. There is no input format: this takes chosen facts, never text.</param>
-    /// <param name="surface">Optional suggestion surface, named with one of the scheme's scope ids: restricts suggestions to the concepts and categories that surface owns.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying one <see cref="SuggestResult"/> per requested category id.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="assertions"/> or <paramref name="categoryIds"/> is null.</exception>
@@ -345,7 +337,7 @@ public sealed class ContextSchemeOps
         IEnumerable<Assertion> assertions,
         IEnumerable<string> categoryIds,
         string? outputFormat = null,
-        string? surface = null,
+        string? scope = null,
         CancellationToken cancellationToken = default)
     {
         if (assertions is null) throw new ArgumentNullException(nameof(assertions));
@@ -357,11 +349,11 @@ public sealed class ContextSchemeOps
             ["categoryIds"] = requested,
         };
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
-        CtxPayload.PutIfSet(body, "surface", surface);
+        CtxPayload.PutIfSet(body, "scope", scope);
         // The coverage check runs inside the cached call: an answer missing a
         // category must not be filed for every later caller with the same request.
         return await _client.CachedPostCtxAsync("scheme.suggestForCategories", Route("scheme/suggest-for-categories"), body,
-            json => AnswersEveryCategory(ContextResultParser.ParseContextSchemeSuggestForCategoriesResult(json), requested),
+            json => AnswersEveryCategory(ResultParser.Parse(WireReader.ReadContextSchemeSuggestForCategoriesResult, json), requested),
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -386,36 +378,37 @@ public sealed class ContextSchemeOps
     /// the notices the scheme attaches to the concepts in the rollup are already
     /// on the result.</para>
     /// </summary>
-    /// <param name="inputs">Rendered markings to combine.</param>
+    /// <param name="markings">Rendered markings to combine.</param>
     /// <param name="outputFormat">Optional output the combined marking is written in: a format id, or for a scheme that declares surfaces, an output address. Defaults to the scheme's default format; it selects output only and never narrows what may be read.</param>
-    /// <param name="surface">Optional validation surface of the rollup, named with one of the scheme's scope ids. It names what the combined marking is, not what any one input was. Omitted, the rollup is evaluated as a whole marking.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
     /// <param name="inputFormat">Optional id of the format the input markings are written in, or for a scheme that declares surfaces, the view they are read as or one of that view's forms. Omitted, recognition works it out.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> marks the rollup as a portion of the given whole marking. Omitted, the rollup is treated as a whole marking.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">Containing whole for a part aggregate.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the combined marking.</returns>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeAggregateResult> AggregateAsync(
-        IEnumerable<string> inputs,
+        IEnumerable<string> markings,
         string? outputFormat = null,
-        string? surface = null,
+        string? scope = null,
         string? inputFormat = null,
-        string? contextJson = null,
+        ProcessingRole? role = null,
+        AggregateDocument? document = null,
         CancellationToken cancellationToken = default)
     {
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
-        var body = new Dictionary<string, object?> { ["inputs"] = new List<string>(inputs) };
+        var body = new Dictionary<string, object?> { ["markings"] = new List<string>(markings) };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
-        CtxPayload.PutIfSet(body, "surface", surface);
-        CtxPayload.PutIfSet(body, "context", contextDoc);
-        return await _client.CachedPostCtxAsync("scheme.aggregate", Route("scheme/aggregate"), body, ContextResultParser.ParseContextSchemeAggregateResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutIfSet(body, "scope", scope);
+        CtxPayload.PutIfSet(body, "role", role?.ToWire());
+        if (document is not null) body["document"] = document;
+        return await _client.CachedPostCtxAsync("scheme.aggregate", Route("scheme/aggregate"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeAggregateResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Aggregate pre-parsed assertion sets into a single combined marking.
     ///
-    /// <para>The lossless counterpart to <see cref="AggregateAsync(IEnumerable{string}, string?, string?, string?, string?, CancellationToken)"/>:
+    /// <para>The lossless counterpart to <see cref="AggregateAsync"/>:
     /// each marking is transported as an already-parsed assertion array (<c>assertionSets</c>)
     /// rather than a rendered string, so scope-only assertions and capture values survive the
     /// round trip. The server skips the string-parse stage and runs the rest of the aggregate
@@ -424,53 +417,48 @@ public sealed class ContextSchemeOps
     /// <param name="assertionSets">One assertion array per marking to aggregate.</param>
     /// <param name="outputFormat">Optional output the combined marking is written in: a format id, or for a
     /// scheme that declares surfaces, an output address. Defaults to the scheme's default format.</param>
-    /// <param name="surface">Optional validation surface of the rollup, named with one of the
-    /// scheme's scope ids. Omitted, the marking is evaluated as a whole and every required
-    /// category it owns must be covered; given a scope id, only the required
-    /// categories that surface owns are demanded.</param>
-    /// <param name="contextJson">Optional processing context as a JSON object string, forwarded verbatim to the engine. <c>{"role":"part","partOf":{"rendered":"..."}}</c> marks the rollup as a portion of the given whole marking. Omitted, the rollup is treated as a whole marking.</param>
+    /// <param name="scope">Scheme scope to judge. Omit for the complete marking across all scopes.</param>
+    /// <param name="role">Role of the marking, whole or part. Defaults to whole.</param>
+    /// <param name="document">Containing whole for a part aggregate.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The combined <see cref="AggregateResult"/>.</returns>
-    /// <exception cref="ArgumentException"><paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeAggregateResult> AggregateAssertionsAsync(
         IEnumerable<IEnumerable<Assertion>> assertionSets,
         string? outputFormat = null,
-        string? surface = null,
-        string? contextJson = null,
+        string? scope = null,
+        ProcessingRole? role = null,
+        AggregateDocument? document = null,
         CancellationToken cancellationToken = default)
     {
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
         var sets = new List<object>();
         foreach (var set in assertionSets) sets.Add(CtxPayload.Assertions(set));
         var body = new Dictionary<string, object?> { ["assertionSets"] = sets };
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
-        CtxPayload.PutIfSet(body, "surface", surface);
-        CtxPayload.PutIfSet(body, "context", contextDoc);
-        return await _client.CachedPostCtxAsync("scheme.aggregateAssertions", Route("scheme/aggregate"), body, ContextResultParser.ParseContextSchemeAggregateResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutIfSet(body, "scope", scope);
+        CtxPayload.PutIfSet(body, "role", role?.ToWire());
+        if (document is not null) body["document"] = document;
+        return await _client.CachedPostCtxAsync("scheme.aggregateAssertions", Route("scheme/aggregate"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeAggregateResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
     /// Scan free text for markings.
     ///
-    /// <para>Each match's <see cref="ScanMatch.Result"/> is what validate
-    /// answers for that marking, read in the role it was found in. A scan reads
-    /// a document and does not author it, so there are no fix paths; a caller
-    /// that wants to correct one region processes that region.</para>
+    /// <para>Each match carries its <see cref="ScanResult.Validation"/> and
+    /// any proven fixes. Its span counts UTF-8 bytes in <paramref name="text"/>.
+    /// Use <see cref="Utf8Offsets.Slice"/> to extract it.</para>
     ///
-    /// <para><see cref="ScanResponseBody.Unmarked"/> lists the spans of
+    /// <para><see cref="ScanOutcome.Unmarked"/> lists the spans of
     /// <paramref name="text"/> no part marking governs, only where the scheme
     /// requires a part marking for the document. When the text is one piece of
     /// a larger document, such as one field of a form, pass the markings the
-    /// rest of the document carries as <paramref name="whole"/> and
-    /// <paramref name="parts"/>. They decide whether a part marking is
+    /// rest of the document carries as <paramref name="document"/>. They decide whether a part marking is
     /// required and are not scanned themselves.</para>
     /// </summary>
     /// <param name="text">Free text to scan for markings.</param>
-    /// <param name="outputFormat">Optional output each match is written in: a format id, or for a scheme that declares surfaces, an output address. Omitted, each match is written as its <see cref="ScanMatch.Type"/> describes. It selects output only and never narrows what may be read.</param>
+    /// <param name="outputFormat">Optional output each match is written in: a format id, or for a scheme that declares surfaces, an output address. Omitted, each match is written as its <see cref="ScanResult.DefaultOutputFormat"/> describes. It selects output only and never narrows what may be read.</param>
     /// <param name="inputFormat">Optional id of the format the markings in the text are written in, or for a scheme that declares surfaces, the view they are read as or one of that view's forms. Omitted, recognition works it out.</param>
-    /// <param name="whole">Optional whole marking the document carries outside <paramref name="text"/>, in any format the scheme reads a whole in. Omitted, the document has no whole outside the scanned text.</param>
-    /// <param name="parts">Optional part markings the document holds outside <paramref name="text"/>, such as those in other fields. Omitted together with <paramref name="whole"/>, the text is the whole document.</param>
+    /// <param name="document">Markings held outside the scanned text, used to determine whether parts require markings.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying every match found, in document order.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
@@ -478,21 +466,14 @@ public sealed class ContextSchemeOps
         string text,
         string? outputFormat = null,
         string? inputFormat = null,
-        string? whole = null,
-        IEnumerable<string>? parts = null,
+        ScanDocumentMarkings? document = null,
         CancellationToken cancellationToken = default)
     {
         var body = new Dictionary<string, object?> { ["text"] = text };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
-        if (whole is not null || parts is not null)
-        {
-            var document = new Dictionary<string, object?>();
-            CtxPayload.PutIfSet(document, "whole", whole);
-            CtxPayload.PutIfSet(document, "parts", parts);
-            body["document"] = document;
-        }
-        return await _client.CachedPostCtxAsync("scheme.scan", Route("scheme/scan"), body, ContextResultParser.ParseContextSchemeScanResult, cancellationToken).ConfigureAwait(false);
+        if (document is not null) body["document"] = document;
+        return await _client.CachedPostCtxAsync("scheme.scan", Route("scheme/scan"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeScanResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Render assertions directly into a marking string without re-parsing.</summary>
@@ -514,33 +495,33 @@ public sealed class ContextSchemeOps
         {
             body["preservation"] = preservation.Value.ToWire();
         }
-        return await _client.CachedPostCtxAsync("scheme.render", Route("scheme/render"), body, ContextResultParser.ParseContextSchemeRenderResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedPostCtxAsync("scheme.render", Route("scheme/render"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeRenderResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Check whether a set of child markings is covered by a parent marking.</summary>
-    /// <param name="children">Part markings to test.</param>
-    /// <param name="parent">Whole marking the parts are tested against.</param>
+    /// <param name="parts">Part markings to test.</param>
+    /// <param name="whole">Whole marking the parts are tested against.</param>
     /// <param name="outputFormat">Optional output markings in the report are written in: a format id, or for a scheme that declares surfaces, an output address. Defaults to the scheme's default format; it selects output only and never narrows what may be read.</param>
-    /// <param name="inputFormat">Optional id of the format the parent and part markings are written in, or for a scheme that declares surfaces, the view they are read as or one of that view's forms. Omitted, recognition works it out.</param>
+    /// <param name="inputFormat">Optional id of the format the whole and part markings are written in, or for a scheme that declares surfaces, the view they are read as or one of that view's forms. Omitted, recognition works it out.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the coverage report.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeCoverageResult> CheckCoverageAsync(
-        IEnumerable<string> children,
-        string parent,
+        string whole,
+        IEnumerable<string> parts,
         string? outputFormat = null,
         string? inputFormat = null,
         CancellationToken cancellationToken = default)
     {
         var body = new Dictionary<string, object?>
         {
-            ["children"] = new List<string>(children),
-            ["parent"] = parent,
+            ["whole"] = whole,
+            ["parts"] = new List<string>(parts),
         };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
         var json = await _client.PostCtxAsync(Route("scheme/check-coverage"), body, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextSchemeCoverageResult(json);
+        return ResultParser.Parse(WireReader.ReadContextSchemeCoverageResult, json);
     }
 
     /// <summary>Describe a concept's usage: definition, guidance, and applicable rules.</summary>
@@ -558,7 +539,7 @@ public sealed class ContextSchemeOps
     {
         var query = $"?conceptId={Uri.EscapeDataString(conceptId)}&categoryId={Uri.EscapeDataString(categoryId)}";
         if (!string.IsNullOrEmpty(view)) query += $"&view={Uri.EscapeDataString(view!)}";
-        return await _client.CachedGetCtxAsync("scheme.describeConcept", Route("scheme/describe-concept" + query), ContextResultParser.ParseContextSchemeConceptDescriptionResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedGetCtxAsync("scheme.describeConcept", Route("scheme/describe-concept" + query), response => ResultParser.Parse(WireReader.ReadContextSchemeConceptDescriptionResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Diff two marking strings, returning added, removed, and common assertions.</summary>
@@ -576,7 +557,7 @@ public sealed class ContextSchemeOps
     {
         var body = new Dictionary<string, object?> { ["a"] = a, ["b"] = b };
         CtxPayload.PutIfSet(body, "inputFormat", inputFormat);
-        return await _client.CachedPostCtxAsync("scheme.diff", Route("scheme/diff"), body, ContextResultParser.ParseContextSchemeDiffResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedPostCtxAsync("scheme.diff", Route("scheme/diff"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeDiffResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -600,7 +581,7 @@ public sealed class ContextSchemeOps
             Route("scheme/notices"),
             new { assertions = CtxPayload.Assertions(assertions) },
             cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextSchemeNoticesResult(json);
+        return ResultParser.Parse(WireReader.ReadContextSchemeNoticesResult, json);
     }
 
     /// <summary>
@@ -613,7 +594,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<ContextSchemeViewResult> ViewAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.CachedGetCtxAsync("scheme.buildSchemeView", Route("scheme/view"), ContextResultParser.ParseContextSchemeViewResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedGetCtxAsync("scheme.buildSchemeView", Route("scheme/view"), response => ResultParser.Parse(WireReader.ReadContextSchemeViewResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     // --- scheme sub-resources ------------------------------------------------
@@ -637,7 +618,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<SchemeSummary> SummaryAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme"), ContextResultParser.ParseSchemeSummary, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme"), response => ResultParser.Parse(WireReader.ReadSchemeSummary, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>List the concepts of this view's scheme as concept views.</summary>
@@ -645,7 +626,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<IReadOnlyList<ConceptView>> ConceptsAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme/concepts"), ContextResultParser.ParseSchemeConcepts, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme/concepts"), response => ResultParser.ParseList(WireReader.ReadConceptView, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>List the categories of this view's scheme as category views, in declared order.</summary>
@@ -653,7 +634,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<IReadOnlyList<CategoryView>> CategoriesAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme/categories"), ContextResultParser.ParseSchemeCategories, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme/categories"), response => ResultParser.ParseList(WireReader.ReadCategoryView, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>List the formats this view's scheme writes, as format views.</summary>
@@ -661,7 +642,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<IReadOnlyList<FormatView>> FormatsAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme/formats"), ContextResultParser.ParseSchemeFormats, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme/formats"), response => ResultParser.ParseList(WireReader.ReadFormatView, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -672,7 +653,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<IReadOnlyList<SchemeScope>> ScopesAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme/scopes"), ContextResultParser.ParseSchemeScopes, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme/scopes"), response => ResultParser.ParseList(WireReader.ReadSchemeScope, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -685,7 +666,7 @@ public sealed class ContextSchemeOps
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
     public async Task<IReadOnlyList<LabelPresetView>> LabelPresetsAsync(CancellationToken cancellationToken = default)
     {
-        return await _client.ResourceAsync(Route("scheme/label-presets"), ContextResultParser.ParseSchemeLabelPresets, cancellationToken).ConfigureAwait(false);
+        return await _client.ResourceAsync(Route("scheme/label-presets"), response => ResultParser.ParseList(WireReader.ReadLabelPresetView, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -712,7 +693,7 @@ public sealed class ContextSchemeOps
 
         var body = new Dictionary<string, object?> { ["presetId"] = presetId };
         CtxPayload.PutIfSet(body, "outputFormat", outputFormat);
-        return await _client.CachedPostCtxAsync("scheme.applyPreset", Route("scheme/apply-preset"), body, ContextResultParser.ParseContextSchemeValidateResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedPostCtxAsync("scheme.applyPreset", Route("scheme/apply-preset"), body, response => ResultParser.Parse(WireReader.ReadContextSchemeValidateResult, response), cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -732,7 +713,7 @@ public sealed class ContextGuideOps
     /// <param name="guideId">Optional guide id, sent as given; omitted, every guide in the Context is considered.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying every rule match found.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.NotFound"/>.</exception>
     public async Task<ContextGuideScanResult> ScanAsync(
         string text,
         string? guideId = null,
@@ -741,41 +722,23 @@ public sealed class ContextGuideOps
         var body = new Dictionary<string, object?> { ["text"] = text };
         if (guideId is not null) body["guideId"] = guideId;
         var json = await _client.PostCtxAsync("guide/scan", body, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextGuideScanResult(json);
-    }
-
-    /// <summary>Evaluate a guide with the given rule selection.</summary>
-    /// <param name="guideId">Guide to evaluate, sent as given.</param>
-    /// <param name="selectedRuleIds">Rules the analyst selected.</param>
-    /// <param name="cancellationToken">Cancels the request.</param>
-    /// <returns>The Context envelope carrying the evaluation result.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
-    public async Task<ContextGuideEvaluationResult> EvaluateAsync(
-        string guideId,
-        IEnumerable<string> selectedRuleIds,
-        CancellationToken cancellationToken = default)
-    {
-        var json = await _client.PostCtxAsync(
-            "guide/evaluate",
-            new { guideId, selectedRuleIds = new List<string>(selectedRuleIds) },
-            cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextGuideEvaluationResult(json);
+        return ResultParser.Parse(WireReader.ReadContextGuideScanResult, json);
     }
 
     /// <summary>
-    /// Roll up rules selected from several guides. Each selection names the guide
-    /// that holds its rule, so two guides that use the same rule id hold two rules.
+    /// Evaluate the selected rules. Each selection names the guide
+    /// and all rules selected from it. A guide may have an empty selection.
     /// Each guide evaluates the rules selected from it, with its own dependencies
     /// and overrides, and the outcomes are rolled up per target scheme.
     /// </summary>
-    /// <param name="selections">The selected rules, each with its guide. Each guide id is sent as given.</param>
+    /// <param name="selections">One group per guide, with its selected rule ids.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the combined evaluation result.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="selections"/> is null.</exception>
     /// <exception cref="ArgumentException">A selection is null, or its rule id is empty.</exception>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A selection naming a guide the Context does not hold is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>.</exception>
-    public async Task<ContextGuideEvaluationResult> EvaluateManyAsync(
-        IEnumerable<GuideRuleSelection> selections,
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A selection naming a guide the Context does not hold is <see cref="EzClassifyClientErrorKind.NotFound"/>.</exception>
+    public async Task<ContextGuideEvaluationResult> EvaluateAsync(
+        IEnumerable<GuideSelection> selections,
         CancellationToken cancellationToken = default)
     {
         if (selections is null) throw new ArgumentNullException(nameof(selections));
@@ -784,15 +747,16 @@ public sealed class ContextGuideOps
         {
             if (selection is null)
                 throw new ArgumentException("A selection must not be null.", nameof(selections));
-            if (string.IsNullOrWhiteSpace(selection.RuleId))
-                throw new ArgumentException("A selection's rule id must not be empty.", nameof(selections));
-            wire.Add(new { guideId = selection.GuideId, ruleId = selection.RuleId });
+            foreach (var ruleId in selection.RuleIds)
+                if (string.IsNullOrWhiteSpace(ruleId))
+                    throw new ArgumentException("A selected rule id must not be empty.", nameof(selections));
+            wire.Add(selection);
         }
         var json = await _client.PostCtxAsync(
             "guide/evaluate",
             new { selections = wire },
             cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextGuideEvaluationResult(json);
+        return ResultParser.Parse(WireReader.ReadContextGuideEvaluationResult, json);
     }
 
     /// <summary>
@@ -805,11 +769,11 @@ public sealed class ContextGuideOps
     /// <param name="guideId">Optional guide id, sent as given in <c>?guideId=</c>, a blank one included; omitted (null), the first guide in the Context is used.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>The Context envelope carrying the structural view.</returns>
-    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.GuideNotFound"/>; it never falls back to the first guide.</exception>
+    /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout. A <paramref name="guideId"/> the Context does not hold, a blank one included, is <see cref="EzClassifyClientErrorKind.NotFound"/>; it never falls back to the first guide.</exception>
     public async Task<ContextGuideViewResult> ViewAsync(string? guideId = null, CancellationToken cancellationToken = default)
     {
         var path = guideId is null ? "guide/view" : "guide/view?guideId=" + Uri.EscapeDataString(guideId);
-        return await _client.CachedGetCtxAsync("guide.buildGuideView", path, ContextResultParser.ParseContextGuideViewResult, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedGetCtxAsync("guide.buildGuideView", path, response => ResultParser.Parse(WireReader.ReadContextGuideViewResult, response), cancellationToken).ConfigureAwait(false);
     }
 }
 
@@ -849,11 +813,11 @@ public sealed class ContextAccessOps
         return (await PolicyAsync(cancellationToken).ConfigureAwait(false)).Marking;
     }
 
-    private Task<(IReadOnlyList<AccessRuleDescription> Rules, string? Marking)> PolicyAsync(CancellationToken cancellationToken) =>
-        _client.CachedGetCtxAsync<(IReadOnlyList<AccessRuleDescription> Rules, string? Marking)>(
+    private Task<AccessRules> PolicyAsync(CancellationToken cancellationToken) =>
+        _client.CachedGetCtxAsync<AccessRules>(
             "access.describeAllAccessRules",
             "access/rules",
-            json => (ContextResultParser.ParseContextAccessRules(json), ContextResultParser.ParseContextAccessMarking(json)),
+            json => ResultParser.Parse(WireReader.ReadAccessRules, json),
             cancellationToken);
 
     /// <summary>List access-rule ids in declaration order.</summary>
@@ -873,26 +837,26 @@ public sealed class ContextAccessOps
     /// Check whether a subject's user attributes satisfy the context's access
     /// policy for the given data assertions.
     /// </summary>
-    /// <param name="dataAssertions">Assertions describing the tagged data.</param>
+    /// <param name="assertions">Assertions describing the tagged data.</param>
     /// <param name="userAttributesJson">Subject attributes as a JSON object string (e.g. <c>{"clearance":"HIGH"}</c>).</param>
-    /// <param name="contextJson">Optional comparison data the marking does not carry, such as distribution organizations, as a JSON object string. When decision audit is enabled, the deployment names the user and resource ids it requires in here.</param>
+    /// <param name="environmentJson">Optional comparison data the marking does not carry, such as distribution organizations, as a JSON object string. When decision audit is enabled, the deployment names the user and resource ids it requires in here.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <exception cref="ArgumentException"><paramref name="userAttributesJson"/> or <paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
+    /// <exception cref="ArgumentException"><paramref name="userAttributesJson"/> or <paramref name="environmentJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
     public async Task<ContextAccessDecisionResult> CheckAsync(
-        IEnumerable<Assertion> dataAssertions,
+        IEnumerable<Assertion> assertions,
         string userAttributesJson,
-        string? contextJson = null,
+        string? environmentJson = null,
         CancellationToken cancellationToken = default)
     {
         using var userAttributesDoc = CtxPayload.JsonObjectArgument(userAttributesJson, nameof(userAttributesJson));
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
+        using var environmentDoc = CtxPayload.OptionalJsonObjectArgument(environmentJson, nameof(environmentJson));
         var body = new Dictionary<string, object?>
         {
-            ["assertions"] = CtxPayload.Assertions(dataAssertions),
+            ["assertions"] = CtxPayload.Assertions(assertions),
             ["userAttributes"] = userAttributesDoc.RootElement,
         };
-        CtxPayload.PutIfSet(body, "context", contextDoc);
-        return await _client.PostCtxAsync("access/check", body, ContextResultParser.ParseContextAccessDecisionResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutIfSet(body, "environment", environmentDoc);
+        return await _client.PostCtxAsync("access/check", body, response => ResultParser.Parse(WireReader.ReadContextAccessDecisionResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -901,24 +865,27 @@ public sealed class ContextAccessOps
     /// </summary>
     /// <param name="marking">The marking string to evaluate access for.</param>
     /// <param name="userAttributesJson">Subject attributes as a JSON object string.</param>
-    /// <param name="contextJson">Optional comparison data the marking does not carry, such as distribution organizations, as a JSON object string. When decision audit is enabled, the deployment names the user and resource ids it requires in here.</param>
+    /// <param name="environmentJson">Optional comparison data the marking does not carry, such as distribution organizations, as a JSON object string. When decision audit is enabled, the deployment names the user and resource ids it requires in here.</param>
+    /// <param name="assertions">Facts to add to the marking for the decision.</param>
     /// <param name="cancellationToken">Cancels the request.</param>
-    /// <exception cref="ArgumentException"><paramref name="userAttributesJson"/> or <paramref name="contextJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
-    public async Task<ContextAccessDecisionResult> CheckByMarkingAsync(
+    /// <exception cref="ArgumentException"><paramref name="userAttributesJson"/> or <paramref name="environmentJson"/> is empty, is not valid JSON, or is not a JSON object.</exception>
+    public async Task<ContextAccessDecisionResult> CheckAsync(
         string marking,
         string userAttributesJson,
-        string? contextJson = null,
+        string? environmentJson = null,
+        IEnumerable<Assertion>? assertions = null,
         CancellationToken cancellationToken = default)
     {
         using var userAttributesDoc = CtxPayload.JsonObjectArgument(userAttributesJson, nameof(userAttributesJson));
-        using var contextDoc = CtxPayload.OptionalJsonObjectArgument(contextJson, nameof(contextJson));
+        using var environmentDoc = CtxPayload.OptionalJsonObjectArgument(environmentJson, nameof(environmentJson));
         var body = new Dictionary<string, object?>
         {
             ["marking"] = marking,
             ["userAttributes"] = userAttributesDoc.RootElement,
         };
-        CtxPayload.PutIfSet(body, "context", contextDoc);
-        return await _client.PostCtxAsync("access/check", body, ContextResultParser.ParseContextAccessDecisionResult, cancellationToken).ConfigureAwait(false);
+        CtxPayload.PutAssertionsIfSet(body, assertions);
+        CtxPayload.PutIfSet(body, "environment", environmentDoc);
+        return await _client.PostCtxAsync("access/check", body, response => ResultParser.Parse(WireReader.ReadContextAccessDecisionResult, response), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Describe the aggregated access requirements for a marking.</summary>
@@ -934,7 +901,7 @@ public sealed class ContextAccessOps
         if (string.IsNullOrEmpty(marking))
             throw new ArgumentException("A marking must not be empty.", nameof(marking));
         var json = await _client.PostCtxAsync("access/describe-requirements", new { marking }, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextAccessRequirementsResult(json);
+        return ResultParser.Parse(WireReader.ReadContextAccessRequirementsResult, json);
     }
 
     /// <summary>Describe access requirements for structured target assertions.</summary>
@@ -969,7 +936,7 @@ public sealed class ContextAccessOps
         // not go on the wire as an empty-string marking either.
         if (!string.IsNullOrEmpty(marking)) body["marking"] = marking;
         var json = await _client.PostCtxAsync("access/describe-requirements", body, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextAccessRequirementsResult(json);
+        return ResultParser.Parse(WireReader.ReadContextAccessRequirementsResult, json);
     }
 
 }
@@ -996,10 +963,10 @@ public sealed class ContextCrosswalkOps
     /// <param name="cancellationToken">Cancels the request.</param>
     /// <returns>Every crosswalk in the Context, empty when it declares none.</returns>
     /// <exception cref="EzClassifyClientException">The server rejected the request, could not be reached, or did not answer within the request timeout.</exception>
-    public async Task<IReadOnlyList<JsonElement>> DescribeAsync(
+    public async Task<IReadOnlyList<ContextCrosswalkDescriptor>> DescribeAsync(
         CancellationToken cancellationToken = default)
     {
-        return await _client.CachedGetCtxAsync("context.describeCrosswalks", "crosswalk/describe", ContextResultParser.ParseContextCrosswalks, cancellationToken).ConfigureAwait(false);
+        return await _client.CachedGetCtxAsync("context.describeCrosswalks", "crosswalk/describe", response => ResultParser.Parse(WireReader.ReadCrosswalkDescription, response).Crosswalks, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Translate a rendered source marking through a declared directional crosswalk.</summary>
@@ -1026,7 +993,7 @@ public sealed class ContextCrosswalkOps
             "crosswalk/translate",
             new { crosswalkId, marking },
             cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextCrosswalkTranslationResult(json);
+        return ResultParser.Parse(WireReader.ReadContextCrosswalkTranslationResult, json);
     }
 
     /// <summary>Translate structured source assertions through a declared directional crosswalk.</summary>
@@ -1054,7 +1021,7 @@ public sealed class ContextCrosswalkOps
             "crosswalk/translate",
             new { crosswalkId, assertions = values },
             cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextCrosswalkTranslationResult(json);
+        return ResultParser.Parse(WireReader.ReadContextCrosswalkTranslationResult, json);
     }
 
     private static void ValidateCrosswalkId(string crosswalkId)
@@ -1105,7 +1072,7 @@ public sealed class ContextDocumentOps
     {
         var body = CtxPayload.DocumentBody(text, guideDeterminations, responseProfile, documentDate, actor);
         var json = await _client.PostCtxAsync("document/audit", body, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextDocumentAuditResult(json);
+        return ResultParser.Parse(WireReader.ReadContextDocumentAuditResult, json);
     }
 
     /// <summary>
@@ -1144,7 +1111,7 @@ public sealed class ContextDocumentOps
         var body = CtxPayload.DocumentBody(text, guideDeterminations, responseProfile, documentDate, actor);
         body["determination"] = CtxPayload.FindingDetermination(determination);
         var json = await _client.PostCtxAsync("document/decision", body, cancellationToken).ConfigureAwait(false);
-        return ContextResultParser.ParseContextDocumentDecisionResult(json);
+        return ResultParser.Parse(WireReader.ReadContextDocumentDecisionResult, json);
     }
 }
 
@@ -1195,42 +1162,37 @@ internal static class CtxPayload
     /// takes exactly this; process adds the outputs and categories it answers.
     /// </summary>
     public static Dictionary<string, object?> AuthorBody(
-        string input,
+        string? marking,
         string? outputFormat,
-        string? surface,
+        string? scope,
         string? inputFormat,
         IEnumerable<Assertion>? assertions,
-        JsonDocument? context,
-        IEnumerable<string>? parts)
+        ProcessingRole? role,
+        MarkingDocument? document)
     {
-        var body = new Dictionary<string, object?> { ["input"] = input };
+        if (marking is null && assertions is null)
+            throw new ArgumentException("Supply a marking, assertions or both.", nameof(marking));
+        var body = new Dictionary<string, object?>();
+        PutIfSet(body, "marking", marking);
         PutIfSet(body, "inputFormat", inputFormat);
-        PutIfSet(body, "outputFormat", outputFormat);
-        PutIfSet(body, "surface", surface);
         PutAssertionsIfSet(body, assertions);
-        PutIfSet(body, "context", context);
-        PutIfSet(body, "parts", parts);
+        PutReaderOptions(body, scope, outputFormat, role, document);
         return body;
     }
 
-    /// <summary>
-    /// Set the options validate takes whether the marking arrives as text or as
-    /// facts: what it is judged as, and how it is written back.
-    /// </summary>
     public static void PutReaderOptions(
         Dictionary<string, object?> body,
-        string? surface,
+        string? scope,
         string? outputFormat,
-        IEnumerable<string>? parts,
-        JsonDocument? context)
+        ProcessingRole? role,
+        MarkingDocument? document)
     {
         PutIfSet(body, "outputFormat", outputFormat);
-        PutIfSet(body, "surface", surface);
-        PutIfSet(body, "context", context);
-        PutIfSet(body, "parts", parts);
+        PutIfSet(body, "scope", scope);
+        PutIfSet(body, "role", role?.ToWire());
+        if (document is not null) body["document"] = document;
     }
 
-    /// <summary>Set an optional body field under its wire name when the caller supplied a value.</summary>
     public static void PutIfSet(Dictionary<string, object?> body, string wireName, string? value)
     {
         if (value is not null) body[wireName] = value;
@@ -1284,6 +1246,7 @@ internal static class CtxPayload
                 ["source"] = a.Source,
             };
             if (a.SourceRule is not null) entry["sourceRule"] = a.SourceRule;
+            if (a.SourceCode is not null) entry["sourceCode"] = a.SourceCode;
             if (a.Value is not null) entry["value"] = a.Value;
             if (a.ReplacedConceptId is not null) entry["replacedConceptId"] = a.ReplacedConceptId;
             list.Add(entry);
@@ -1304,6 +1267,14 @@ internal static class CtxPayload
         GuideActor? actor)
     {
         if (text is null) throw new ArgumentNullException(nameof(text));
+        try
+        {
+            Utf8OffsetMap.ValidateUtf16(text);
+        }
+        catch (ArgumentException)
+        {
+            throw EzClassifyClientException.InvalidUnicode();
+        }
         var body = new Dictionary<string, object?> { ["text"] = text };
         if (guideDeterminations is not null) body["guideDeterminations"] = GuideDeterminations(guideDeterminations);
         if (responseProfile is not null) body["responseProfile"] = responseProfile.Value.ToWire();

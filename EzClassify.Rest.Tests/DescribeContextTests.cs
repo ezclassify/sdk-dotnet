@@ -97,13 +97,13 @@ public class DescribeContextTests
         Assert.Equal("Demo", description.Description);
         Assert.Equal("latest", description.Scheme.Version);
         Assert.Equal("1.0.0", description.Scheme.ResolvedVersion);
-        Assert.Equal("l", Assert.Single(description.Scheme.Layers).Id);
-        var guide = Assert.Single(description.Guides);
+        Assert.Equal("l", Assert.Single(description.Scheme.Layers!).Id);
+        var guide = Assert.Single(description.Guides!);
         Assert.Equal(("latest", "1.4.0"), (guide.Version, guide.ResolvedVersion));
         Assert.Equal("a", description.Access!.Id);
-        var crosswalk = Assert.Single(description.Crosswalks);
+        var crosswalk = Assert.Single(description.Crosswalks!);
         Assert.Equal("1.1.0", crosswalk.ResolvedVersion);
-        Assert.Equal("xl", Assert.Single(crosswalk.Layers).Id);
+        Assert.Equal("xl", Assert.Single(crosswalk.Layers!).Id);
         Assert.Equal(new[] { "main", "t" }, description.Schemes.Select(s => s.Selector));
         Assert.Equal(new[] { ContextSchemeRole.Primary, ContextSchemeRole.CrosswalkSource }, description.Schemes[0].Roles);
     }
@@ -118,9 +118,9 @@ public class DescribeContextTests
 
         var description = await client.DescribeContextAsync();
 
-        Assert.Empty(description.Guides);
-        Assert.Empty(description.Crosswalks);
-        Assert.Empty(description.Scheme.Layers);
+        Assert.Null(description.Guides);
+        Assert.Null(description.Crosswalks);
+        Assert.Null(description.Scheme.Layers);
         Assert.Null(description.Access);
         Assert.Null(description.Description);
     }
@@ -147,7 +147,7 @@ public class DescribeContextTests
     [InlineData("""{"id":"c","version":"1.0.0","scheme":{"id":"s","version":"1.0.0","resolvedVersion":"1.0.0"},"schemes":[{"selector":"s","id":"s","version":"1.0.0","roles":[]}]}""")]
     [InlineData("""{"id":"c","version":"1.0.0","scheme":{"id":"s","version":"1.0.0","resolvedVersion":"1.0.0"},"schemes":[{"id":"s","version":"1.0.0","roles":["primary"]}]}""")]
     public void AnIncompleteDescriptionIsRefusedNotPatchedUp(string json) =>
-        Assert.Throws<JsonException>(() => ContextResultParser.ParseContextDescription(json));
+        Assert.Throws<JsonException>(() => ResultParser.Parse(WireReader.ReadContextDescription, json));
 
     [Fact]
     public async Task IsReadOnceAndHeldAcrossCallsAndClearCache()
@@ -229,7 +229,7 @@ public class DescribeContextTests
     {
         var handler = new DescribeHandler(count => count == 1
             ? Reply(Description)
-            : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"error":"not_found"}""") });
+            : new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"code":"NOT_FOUND","message":"Not found."}""") });
         var (client, http) = await ConnectAsync(handler);
         using var _ = http;
         using var __ = client;

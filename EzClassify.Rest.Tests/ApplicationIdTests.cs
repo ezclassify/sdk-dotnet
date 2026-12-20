@@ -157,7 +157,7 @@ public class ApplicationIdTests
             Requests.Add(new Observed(path, Value(request, Header), Value(request, "Authorization")));
             var body = path switch
             {
-                "/v1/health" => """{"status":"ok","engineVersion":"1.0.0","engineSha":"abc","gitTag":"v1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""",
+                "/v1/health" => """{"status":"ok","engineVersion":"1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""",
                 "/v1/ctx" => """{"contexts":["sample"]}""",
                 "/v1/ctx/sample" => """{"id":"sample","versions":["1.0.0"]}""",
                 "/v1/ctx/sample/1.0.0/scheme/scopes" => "[]",

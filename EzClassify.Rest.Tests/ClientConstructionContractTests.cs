@@ -33,7 +33,7 @@ public class EzClassifyClientConstructionTests
     [Fact]
     public async Task HttpClientConstructor_Dispose_LeavesCallerClientUsable()
     {
-        const string json = """{"status":"ok","engineVersion":"1","engineSha":"","gitTag":"","openapiVersion":"1.0.0","abiVersion":"v1"}""";
+        const string json = """{"status":"ok","engineVersion":"1","openapiVersion":"1.0.0","abiVersion":"v1"}""";
         var http = new HttpClient(new MockHttpHandler(json))
         { BaseAddress = new Uri("http://localhost:8080") };
         var client = new EzClassifyClient(http);
@@ -87,7 +87,7 @@ public class EzClassifyClientPingTests
     {
         // A wire version with no dot (e.g. "1") must not break the major.minor
         // comparison used for the version-mismatch warning.
-        const string json = """{"status":"ok","engineVersion":"1","engineSha":"","gitTag":"","openapiVersion":"1.0.0","abiVersion":"v1"}""";
+        const string json = """{"status":"ok","engineVersion":"1","openapiVersion":"1.0.0","abiVersion":"v1"}""";
         var http = new HttpClient(new MockHttpHandler(json))
         { BaseAddress = new Uri("http://localhost:8080") };
         using var client = new EzClassifyClient(http);
@@ -105,7 +105,7 @@ public class EzClassifyClientPingTests
     [Fact]
     public async Task PingAsync_SkewedServerVersion_RaisesTheNoticeOnce()
     {
-        const string json = """{"status":"ok","engineVersion":"9.9.9","engineSha":"","gitTag":"","openapiVersion":"1.0.0","abiVersion":"v1"}""";
+        const string json = """{"status":"ok","engineVersion":"9.9.9","openapiVersion":"1.0.0","abiVersion":"v1"}""";
         using var http = new HttpClient(new MockHttpHandler(json))
         { BaseAddress = new Uri("http://localhost:8080") };
         using var client = new EzClassifyClient(http);
@@ -124,7 +124,7 @@ public class EzClassifyClientPingTests
     public async Task PingAsync_MatchingServerVersion_RaisesNoNotice()
     {
         var json =
-            $$"""{"status":"ok","engineVersion":"{{SpecVersionForTest}}","engineSha":"","gitTag":"","openapiVersion":"1.0.0","abiVersion":"v1"}""";
+            $$"""{"status":"ok","engineVersion":"{{SpecVersionForTest}}","openapiVersion":"1.0.0","abiVersion":"v1"}""";
         using var http = new HttpClient(new MockHttpHandler(json))
         { BaseAddress = new Uri("http://localhost:8080") };
         using var client = new EzClassifyClient(http);
@@ -166,7 +166,7 @@ public class CtxRequestBodyTests
         """;
 
     private const string RenderJson = """
-        {"result":"H","assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]}}
+        {"rendered":"H","assessment":{"emitted":[],"omitted":[],"collapsed":[],"conflicts":[],"unrepresentable":[]}}
         """;
 
     [Fact]
@@ -201,7 +201,7 @@ public class CtxRequestBodyTests
                 new Assertion(
                     categoryId: "level",
                     conceptId: "LEVEL_HIGH",
-                    confidence: Confidence.Certain,
+                    confidence: AssertionConfidence.Certain,
                     source: "parse")
                 {
                     Value = "H",

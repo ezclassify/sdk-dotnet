@@ -81,8 +81,8 @@ try
 {
     var ping = await root.PingAsync();
     Row("Engine version:", ping.EngineVersion);
-    Row("Git tag:", ping.GitTag.Length > 0 ? ping.GitTag : "(none)");
-    Row("Engine SHA:", ping.EngineSha.Length > 0 ? ping.EngineSha[..Math.Min(12, ping.EngineSha.Length)] + "…" : "(none)");
+    Row("OpenAPI version:", ping.OpenapiVersion);
+    Row("ABI version:", ping.AbiVersion);
 }
 catch (EzClassifyClientException ex)
 {
@@ -107,7 +107,7 @@ if (result.Errors.Count > 0)
 {
     Console.WriteLine("  Validation errors:");
     foreach (var e in result.Errors)
-        Console.WriteLine($"    ✗ [{e.ConstraintId}] {e.Message}");
+        Console.WriteLine($"    ✗ [{e.Kind}] {e.Message}");
 }
 // Notices ride along on the process result. No second call to collect them.
 Console.WriteLine($"  {result.Notices.Count} notice(s):");
@@ -132,14 +132,14 @@ if (validation.Errors.Count == 0)
     Console.WriteLine("  No constraint errors; marking is valid.");
 else
     foreach (var e in validation.Errors)
-        Console.WriteLine($"  ✗ [{e.ConstraintId}] {e.Message}");
+        Console.WriteLine($"  ✗ [{e.Kind}] {e.Message}");
 
 // ── 5. SuggestAsync() ────────────────────────────────────────────────────────
 Header("5. client.Scheme.SuggestAsync([]): picker options");
 var suggestResult = (await client.Scheme!.SuggestAsync(Array.Empty<Assertion>(), outputFormat: "long")).Result;
 var suggestions = suggestResult.Suggestions;
 Console.WriteLine($"  {suggestions.Count} suggestion(s):");
-foreach (var s in suggestions.Take(6))
+foreach (var s in suggestions.OfType<ConceptSuggestion>().Take(6))
 {
     var check = s.Selected ? "✓" : "○";
     Console.WriteLine($"  {check} {s.Label,-22} - {s.Name,-24} [{s.ConceptId}]");
@@ -167,7 +167,7 @@ Console.WriteLine($"  Input: {scanText}");
 var scan = (await client.Guide!.ScanAsync(scanText)).Result;
 Console.WriteLine($"  {scan.Count} rule match(es):");
 foreach (var m in scan)
-    Console.WriteLine($"    {m.Rule.Name,-32} matched {string.Join(", ", m.MatchedKeywords)}");
+    Console.WriteLine($"    {m.Name,-32} matched {string.Join(", ", m.MatchedKeywords)}");
 
 Banner("Tour Complete");
 Console.WriteLine();

@@ -13,6 +13,7 @@ internal sealed class MockHttpHandler : HttpMessageHandler
     private readonly string _responseJson;
     private readonly HttpStatusCode _statusCode;
 
+    public string? RequestId { get; init; }
     public string? LastRequestBody { get; private set; }
     public string? LastRequestPath { get; private set; }
     public string? LastAuthorization { get; private set; }
@@ -35,13 +36,15 @@ internal sealed class MockHttpHandler : HttpMessageHandler
             : null;
         if (request.Content is not null)
             LastRequestBody = await request.Content.ReadAsStringAsync(cancellationToken);
-        return new HttpResponseMessage(_statusCode)
+        var response = new HttpResponseMessage(_statusCode)
         {
             Content = new StringContent(
                 _responseJson,
                 System.Text.Encoding.UTF8,
                 "application/json"),
         };
+        if (RequestId is not null) response.Headers.Add("X-Request-Id", RequestId);
+        return response;
     }
 }
 
@@ -104,15 +107,20 @@ public class EzClassifyRootClientTests
     public async Task PingAsync_ParsesHealthResponse()
     {
         const string json =
-            """{"status":"ok","engineVersion":"1.0.0","engineSha":"abc","gitTag":"v1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""";
-        using var http = new HttpClient(new MockHttpHandler(json))
+            """{"status":"ok","engineVersion":"1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""";
+        using var http = new HttpClient(new MockHttpHandler(json) { RequestId = "request-12" })
         { BaseAddress = new Uri("http://localhost:8080/") };
         using var client = new EzClassifyClient(http);
 
+        EzClassifyResponseEventArgs? observed = null;
+        client.ResponseReceived += (_, response) => observed = response;
         var result = await client.PingAsync();
 
+        Assert.NotNull(observed);
+        Assert.Equal(("request-12", HttpMethod.Get, 200), (observed.RequestId, observed.Method, observed.StatusCode));
+
         Assert.Equal("1.0.0", result.EngineVersion);
-        Assert.Equal("abc", result.EngineSha);
+        Assert.Equal("v1", result.AbiVersion);
     }
 
     [Fact]
@@ -120,16 +128,19 @@ public class EzClassifyRootClientTests
     {
         using var http = new HttpClient(
             new MockHttpHandler(
-                """{"code":"NOPE","detail":"missing"}""",
-                HttpStatusCode.NotFound))
+                """{"code":"NOPE","message":"Unknown refusal.","detail":{"reason":"missing"}}""",
+                HttpStatusCode.NotFound)
+            { RequestId = "request-13" })
         { BaseAddress = new Uri("http://localhost:8080/") };
         using var client = new EzClassifyClient(http);
 
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
 
         Assert.Equal(404, error.StatusCode);
+        Assert.Equal("request-13", error.RequestId);
+        Assert.Equal(EzClassifyClientErrorKind.Other, error.Kind);
         Assert.Equal("NOPE", error.Code);
-        Assert.Equal("missing", error.Detail);
+        Assert.Equal("missing", error.Detail?.Reason);
     }
 
     [Fact]
@@ -161,7 +172,7 @@ public class EzClassifyRootClientTests
     public async Task Credentials_DoNotSendContextAuthorizationToHealthRoute()
     {
         var handler = new MockHttpHandler(
-            """{"status":"ok","engineVersion":"1.0.0","engineSha":"abc","gitTag":"v1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""");
+            """{"status":"ok","engineVersion":"1.0.0","openapiVersion":"1.0.0","abiVersion":"v1"}""");
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost:8080/") };
         using var client = new EzClassifyClient(
             http,

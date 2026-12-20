@@ -54,14 +54,15 @@ public class ClientTransportFailureTests
     [Fact]
     public async Task ErrorMessage_CarriesServerCodeNotTheWholeBody()
     {
-        var body = """{"code":"ACCESS_DENIED","detail":"subject attributes insufficient","echoedInput":"the entire submitted document text"}""";
+        var body = """{"code":"ACCESS_DENIED","message":"Subject attributes insufficient.","echoedInput":"the entire submitted document text"}""";
         using var http = new HttpClient(new MockHttpHandler(body, HttpStatusCode.Forbidden))
         { BaseAddress = new Uri("http://localhost:8080/") };
         using var client = new EzClassifyClient(http);
 
         var error = await Assert.ThrowsAsync<EzClassifyClientException>(() => client.PingAsync());
 
-        Assert.Contains("ACCESS_DENIED", error.Message);
+        Assert.Equal("ACCESS_DENIED", error.Code);
+        Assert.Equal("Subject attributes insufficient.", error.Message);
         Assert.DoesNotContain("the entire submitted document text", error.Message);
         Assert.Equal(body, error.ResponseBody);
     }
@@ -92,16 +93,16 @@ public class ClientTransportFailureTests
     // way the contract declares them, and a status or code alone does not make
     // one: a 413 without a code and a 400 the engine did not raise stay Other.
     [Theory]
-    [InlineData(400, """{"error":"bad","code":"INVALID_INPUT","detail":"body: text"}""", EzClassifyClientErrorKind.InvalidInput, null)]
-    [InlineData(400, """{"error":"Missing required field: input"}""", EzClassifyClientErrorKind.Other, null)]
-    [InlineData(413, """{"error":"too big","code":"BODY_LIMIT"}""", EzClassifyClientErrorKind.BodyLimit, null)]
-    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT","detail":"workLimit: sweep"}""", EzClassifyClientErrorKind.WorkLimit, "sweep")]
-    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT","detail":"workLimit: newer-limit"}""", EzClassifyClientErrorKind.WorkLimit, "newer-limit")]
-    [InlineData(413, """{"error":"limit","code":"WORK_LIMIT"}""", EzClassifyClientErrorKind.WorkLimit, null)]
-    [InlineData(413, """{"error":"too big"}""", EzClassifyClientErrorKind.Other, null)]
-    [InlineData(503, """{"error":"The service is busy; retry shortly."}""", EzClassifyClientErrorKind.Unavailable, null)]
-    [InlineData(504, """{"error":"Request timed out"}""", EzClassifyClientErrorKind.Deadline, null)]
-    [InlineData(500, """{"error":"boom"}""", EzClassifyClientErrorKind.Other, null)]
+    [InlineData(400, """{"message":"Invalid input.","code":"INVALID_INPUT","detail":{"field":"/text"}}""", EzClassifyClientErrorKind.InvalidInput, null)]
+    [InlineData(400, """{"message":"An unfamiliar failure.","code":"NEW_FAILURE"}""", EzClassifyClientErrorKind.Other, null)]
+    [InlineData(413, """{"message":"Too big.","code":"BODY_LIMIT"}""", EzClassifyClientErrorKind.BodyLimit, null)]
+    [InlineData(413, """{"message":"Limit reached.","code":"WORK_LIMIT","detail":{"limit":"sweep"}}""", EzClassifyClientErrorKind.WorkLimit, "sweep")]
+    [InlineData(413, """{"message":"Limit reached.","code":"WORK_LIMIT","detail":{"limit":"newer-limit"}}""", EzClassifyClientErrorKind.WorkLimit, "newer-limit")]
+    [InlineData(413, """{"message":"Limit reached.","code":"WORK_LIMIT"}""", EzClassifyClientErrorKind.WorkLimit, null)]
+    [InlineData(413, """{"message":"Too big.","code":"NEW_LIMIT"}""", EzClassifyClientErrorKind.Other, null)]
+    [InlineData(503, """{"message":"The service is busy.","code":"UNAVAILABLE"}""", EzClassifyClientErrorKind.Unavailable, null)]
+    [InlineData(504, """{"message":"Request timed out.","code":"TIMEOUT"}""", EzClassifyClientErrorKind.Timeout, null)]
+    [InlineData(500, """{"message":"Unknown failure.","code":"NEW_FAILURE"}""", EzClassifyClientErrorKind.Other, null)]
     public async Task RefusalsCarryTheirKindAndTheWorkLimitReached(int status, string body, EzClassifyClientErrorKind kind, string? workLimit)
     {
         using var http = new HttpClient(new MockHttpHandler(body, (HttpStatusCode)status))

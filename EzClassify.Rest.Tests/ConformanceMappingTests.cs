@@ -9,19 +9,19 @@ namespace EzClassify.Tests;
 public class ConformanceMappingTests
 {
     [Theory]
-    [InlineData("process", """[[{"conceptId":"A"}],{"context":{"role":"part"},"parts":["P"],"outputs":["full"]}]""", """{"input":"","assertions":[{"conceptId":"A"}],"context":{"role":"part"},"parts":["P"],"outputs":["full"]}""")]
-    [InlineData("process", """["T",{"assertions":[{"conceptId":"A"}],"parts":["P"]}]""", """{"input":"T","assertions":[{"conceptId":"A"}],"parts":["P"]}""")]
-    [InlineData("validate", """[[{"conceptId":"A"}],{"surface":"s","context":{"role":"part","partOf":{"rendered":"W"}}}]""", """{"assertions":[{"conceptId":"A"}],"surface":"s","context":{"role":"part","partOf":{"rendered":"W"}}}""")]
+    [InlineData("process", """[[{"conceptId":"A"}],{"role":"whole","document":{"parts":["P"]},"outputs":["full"]}]""", """{"marking":"","assertions":[{"conceptId":"A"}],"role":"whole","document":{"parts":["P"]},"outputs":["full"]}""")]
+    [InlineData("process", """["T",{"assertions":[{"conceptId":"A"}],"document":{"parts":["P"]}}]""", """{"marking":"T","assertions":[{"conceptId":"A"}],"document":{"parts":["P"]}}""")]
+    [InlineData("validate", """[[{"conceptId":"A"}],{"scope":"s","role":"part","document":{"whole":{"marking":"W"}}}]""", """{"assertions":[{"conceptId":"A"}],"scope":"s","role":"part","document":{"whole":{"marking":"W"}}}""")]
     [InlineData("validate", "[[]]", """{"assertions":[]}""")]
-    [InlineData("validate", """["T",{"inputFormat":"s/view","parts":["P"],"outputFormat":"full","context":{"role":"part"}}]""", """{"input":"T","inputFormat":"s/view","parts":["P"],"outputFormat":"full","context":{"role":"part"}}""")]
-    [InlineData("suggest", """[[{"conceptId":"A"}],{"surface":"s","outputFormat":"full"}]""", """{"assertions":[{"conceptId":"A"}],"surface":"s","outputFormat":"full"}""")]
+    [InlineData("validate", """["T",{"inputFormat":"s/view","document":{"parts":["P"]},"outputFormat":"full","role":"whole"}]""", """{"marking":"T","inputFormat":"s/view","document":{"parts":["P"]},"outputFormat":"full","role":"whole"}""")]
+    [InlineData("suggest", """[[{"conceptId":"A"}],{"scope":"s","outputFormat":"full"}]""", """{"assertions":[{"conceptId":"A"}],"scope":"s","outputFormat":"full"}""")]
     [InlineData("suggest", "[[]]", """{"assertions":[]}""")]
-    [InlineData("suggest", """["T",{"inputFormat":"full","categoryId":"c","context":{"role":"whole"}}]""", """{"input":"T","inputFormat":"full","categoryId":"c","context":{"role":"whole"}}""")]
-    [InlineData("aggregate", """[["T"],{"outputFormat":"full","surface":"s","context":{"role":"whole"}}]""", """{"inputs":["T"],"outputFormat":"full","surface":"s","context":{"role":"whole"}}""")]
-    [InlineData("aggregateAssertions", """[[[{"conceptId":"A"}]],{"outputFormat":"full","surface":"s"}]""", """{"assertionSets":[[{"conceptId":"A"}]],"outputFormat":"full","surface":"s"}""")]
+    [InlineData("suggest", """["T",{"inputFormat":"full","scope":"s","filter":"c"}]""", """{"marking":"T","inputFormat":"full","scope":"s","filter":"c"}""")]
+    [InlineData("aggregate", """[["T"],{"outputFormat":"full","scope":"s","role":"whole"}]""", """{"markings":["T"],"outputFormat":"full","scope":"s","role":"whole"}""")]
+    [InlineData("aggregateAssertions", """[[[{"conceptId":"A"}]],{"outputFormat":"full","scope":"s"}]""", """{"assertionSets":[[{"conceptId":"A"}]],"outputFormat":"full","scope":"s"}""")]
     [InlineData("render", """[[],"full"]""", """{"assertions":[],"outputFormat":"full"}""")]
     [InlineData("diff", """["A","B",{"inputFormat":"full"}]""", """{"a":"A","b":"B","inputFormat":"full"}""")]
-    [InlineData("normalize", """["T",{"inputFormat":"full"}]""", """{"input":"T","inputFormat":"full"}""")]
+    [InlineData("normalize", """["T",{"inputFormat":"full"}]""", """{"marking":"T","inputFormat":"full"}""")]
     [InlineData("scan", """["T",{"inputFormat":"full","outputFormat":"banner"}]""", """{"text":"T","inputFormat":"full","outputFormat":"banner"}""")]
     public void DeclaredOperandsAndOptionsReachTheirWireFields(string method, string args, string expected)
     {
@@ -32,7 +32,7 @@ public class ConformanceMappingTests
     }
 
     [Theory]
-    [InlineData("""["T",{"input":"other"}]""")]
+    [InlineData("""["T",{"marking":"other"}]""")]
     public void ConflictingOperandOverridesAreRefused(string args)
     {
         Assert.Throws<InvalidDataException>(() => Map("process", args));
@@ -82,12 +82,14 @@ public class ConformanceMappingTests
         InTemporaryDirectory(dir =>
         {
             // These two maintained methods intentionally fold onto one single-guide route.
-            var plans = """{"slice":"engine","cases":[{"name":"a","method":"evaluateGuide","fixture":"ref-scheme-1","guideFixture":"ref-guide-1","args":[["R"]]},{"name":"b","method":"evaluateMany","fixture":"ref-scheme-1","guideFixture":"ref-guide-1","args":[["R"]]}]}""";
+            var plans = """{"slice":"engine","cases":[{"name":"a","method":"evaluateGuide","fixture":"ref-scheme-1","guideFixture":"ref-guide-1","args":[["R"]]},{"name":"b","method":"evaluateMany","fixture":"ref-scheme-1","guideFixture":"ref-guide-1","args":[[{"guideId":"ref-guide-1","ruleIds":["R"]}]]}]}""";
             File.WriteAllText(Path.Combine(dir, "synthetic.json"), plans);
-            var args = JsonNode.Parse("""[["R"]]""")?.AsArray() ?? throw new InvalidDataException();
             var recordings = new Dictionary<string, JsonNode>();
             foreach (var (method, answer) in new[] { ("evaluateGuide", first), ("evaluateMany", second) })
             {
+                var args = JsonNode.Parse(method == "evaluateGuide"
+                    ? """[["R"]]"""
+                    : """[[{"guideId":"ref-guide-1","ruleIds":["R"]}]]""")!.AsArray();
                 var key = (string)Invoke("ComputeRecordingKey", method, args, JsonValue.Create("ref-scheme-1"), "fromJSON", "", "", "ref-guide-1", "");
                 recordings[key] = JsonNode.Parse(answer) ?? throw new InvalidDataException();
             }
