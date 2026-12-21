@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@aae196e0f6df6e6f2a64a777b28ec3cd20b98779ab0057de7a391b8b672314da by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@77502717dd938574900a5be975ca88c842c0e0ef4e808a020b0fb77167a6623f by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1776,16 +1776,14 @@ public sealed record AccessRequirementsDescription
     /// <param name="scheme">Scheme artifact used to normalize the target.</param>
     /// <param name="appliedRules">Qualified rules activated by the trusted target.</param>
     /// <param name="rules">Per-rule immutable-policy descriptions.</param>
-    /// <param name="combinedRequirementText">Combined human-readable requirement expression.</param>
     /// <param name="combinedAttributesNeeded">Union of subject and environment paths needed to evaluate the target.</param>
-    public AccessRequirementsDescription(IReadOnlyList<DisplayedAssertion> assertions, ArtifactReference access, ArtifactReference scheme, IReadOnlyList<RuleReference> appliedRules, IReadOnlyList<AccessRuleDescription> rules, string combinedRequirementText, IReadOnlyList<string> combinedAttributesNeeded)
+    public AccessRequirementsDescription(IReadOnlyList<DisplayedAssertion> assertions, ArtifactReference access, ArtifactReference scheme, IReadOnlyList<RuleReference> appliedRules, IReadOnlyList<AccessRuleDescription> rules, IReadOnlyList<string> combinedAttributesNeeded)
     {
         Assertions = assertions ?? throw new ArgumentNullException(nameof(assertions));
         Access = access ?? throw new ArgumentNullException(nameof(access));
         Scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
         AppliedRules = appliedRules ?? throw new ArgumentNullException(nameof(appliedRules));
         Rules = rules ?? throw new ArgumentNullException(nameof(rules));
-        CombinedRequirementText = combinedRequirementText ?? throw new ArgumentNullException(nameof(combinedRequirementText));
         CombinedAttributesNeeded = combinedAttributesNeeded ?? throw new ArgumentNullException(nameof(combinedAttributesNeeded));
     }
 
@@ -1804,9 +1802,6 @@ public sealed record AccessRequirementsDescription
     /// <summary>Per-rule immutable-policy descriptions.</summary>
     public IReadOnlyList<AccessRuleDescription> Rules { get; }
 
-    /// <summary>Combined human-readable requirement expression.</summary>
-    public string CombinedRequirementText { get; }
-
     /// <summary>Union of subject and environment paths needed to evaluate the target.</summary>
     public IReadOnlyList<string> CombinedAttributesNeeded { get; }
 
@@ -1817,7 +1812,7 @@ public sealed record AccessRequirementsDescription
     public ConceptColor? DisplayColor { get; set; }
 }
 
-/// <summary>Human-readable description of a single access rule.</summary>
+/// <summary>Public information about an access rule. Show the name and any explanation the policy author supplied. Use <c>attributesNeeded</c> to collect inputs for an access check.</summary>
 public sealed record AccessRuleDescription
 {
     /// <summary>Creates the record from the members it requires.</summary>
@@ -1825,17 +1820,15 @@ public sealed record AccessRuleDescription
     /// <param name="access">Access artifact that owns the rule.</param>
     /// <param name="scheme">Scheme artifact whose assertions the rule evaluates.</param>
     /// <param name="name">Human-readable rule name.</param>
-    /// <param name="requirementText">Human-readable requirement expression.</param>
     /// <param name="attributesNeeded">Subject or environment paths required to evaluate the rule.</param>
     /// <param name="dependsOn">Qualified rules this rule depends on.</param>
     /// <param name="overrides">Qualified rules this rule overrides.</param>
-    public AccessRuleDescription(RuleReference rule, ArtifactReference access, ArtifactReference scheme, string name, string requirementText, IReadOnlyList<string> attributesNeeded, IReadOnlyList<RuleReference> dependsOn, IReadOnlyList<RuleReference> overrides)
+    public AccessRuleDescription(RuleReference rule, ArtifactReference access, ArtifactReference scheme, string name, IReadOnlyList<string> attributesNeeded, IReadOnlyList<RuleReference> dependsOn, IReadOnlyList<RuleReference> overrides)
     {
         Rule = rule ?? throw new ArgumentNullException(nameof(rule));
         Access = access ?? throw new ArgumentNullException(nameof(access));
         Scheme = scheme ?? throw new ArgumentNullException(nameof(scheme));
         Name = name ?? throw new ArgumentNullException(nameof(name));
-        RequirementText = requirementText ?? throw new ArgumentNullException(nameof(requirementText));
         AttributesNeeded = attributesNeeded ?? throw new ArgumentNullException(nameof(attributesNeeded));
         DependsOn = dependsOn ?? throw new ArgumentNullException(nameof(dependsOn));
         Overrides = overrides ?? throw new ArgumentNullException(nameof(overrides));
@@ -1853,9 +1846,6 @@ public sealed record AccessRuleDescription
     /// <summary>Human-readable rule name.</summary>
     public string Name { get; }
 
-    /// <summary>Human-readable requirement expression.</summary>
-    public string RequirementText { get; }
-
     /// <summary>Subject or environment paths required to evaluate the rule.</summary>
     public IReadOnlyList<string> AttributesNeeded { get; }
 
@@ -1865,11 +1855,8 @@ public sealed record AccessRuleDescription
     /// <summary>Qualified rules this rule overrides.</summary>
     public IReadOnlyList<RuleReference> Overrides { get; }
 
-    /// <summary>Optional policy-authored description.</summary>
+    /// <summary>Public explanation supplied by the policy author.</summary>
     public string? Description { get; set; }
-
-    /// <summary>Human-readable activation expression.</summary>
-    public string? WhenText { get; set; }
 }
 
 /// <summary>What a single qualified access rule decided about the marking.</summary>
@@ -5069,9 +5056,6 @@ public sealed record GuideRuleView
     /// <summary>The rule's description, when it declares one.</summary>
     public string? Description { get; set; }
 
-    /// <summary>The rule's <c>when</c> condition in words. Set only on a computed rule.</summary>
-    public string? WhenText { get; set; }
-
     /// <summary>Optional rationale text from the rule definition.</summary>
     public string? Rationale { get; set; }
 
@@ -6836,7 +6820,6 @@ internal static class WireReader
             scheme: ReadArtifactReference(value.GetProperty("scheme")),
             appliedRules: JsonRead.ElementList(value.GetProperty("appliedRules"), item0 => ReadRuleReference(item0)),
             rules: JsonRead.ElementList(value.GetProperty("rules"), item0 => ReadAccessRuleDescription(item0)),
-            combinedRequirementText: JsonRead.String(value.GetProperty("combinedRequirementText")),
             combinedAttributesNeeded: JsonRead.ElementList(value.GetProperty("combinedAttributesNeeded"), item0 => JsonRead.String(item0)))
         {
             Marking = JsonRead.Present(value, "marking", out var vMarking) ? JsonRead.String(vMarking) : null,
@@ -6852,13 +6835,11 @@ internal static class WireReader
             access: ReadArtifactReference(value.GetProperty("access")),
             scheme: ReadArtifactReference(value.GetProperty("scheme")),
             name: JsonRead.String(value.GetProperty("name")),
-            requirementText: JsonRead.String(value.GetProperty("requirementText")),
             attributesNeeded: JsonRead.ElementList(value.GetProperty("attributesNeeded"), item0 => JsonRead.String(item0)),
             dependsOn: JsonRead.ElementList(value.GetProperty("dependsOn"), item0 => ReadRuleReference(item0)),
             overrides: JsonRead.ElementList(value.GetProperty("overrides"), item0 => ReadRuleReference(item0)))
         {
             Description = JsonRead.Present(value, "description", out var vDescription) ? JsonRead.String(vDescription) : null,
-            WhenText = JsonRead.Present(value, "whenText", out var vWhenText) ? JsonRead.String(vWhenText) : null,
         };
     }
 
@@ -8113,7 +8094,6 @@ internal static class WireReader
         {
             Reference = JsonRead.Present(value, "reference", out var vReference) ? JsonRead.String(vReference) : null,
             Description = JsonRead.Present(value, "description", out var vDescription) ? JsonRead.String(vDescription) : null,
-            WhenText = JsonRead.Present(value, "whenText", out var vWhenText) ? JsonRead.String(vWhenText) : null,
             Rationale = JsonRead.Present(value, "rationale", out var vRationale) ? JsonRead.String(vRationale) : null,
             Duration = JsonRead.Present(value, "duration", out var vDuration) ? ReadGuideDuration(vDuration) : null,
         };

@@ -1987,16 +1987,18 @@ public class ContextClientTests
                 { "marking": "RS/SO", "assertions": [],
                   "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"},
                   "appliedRules": [{"artifact":{"kind":"access","id":"ap","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"}],
-                  "rules": [ { "rule":{"artifact":{"kind":"access","id":"ap","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"}, "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"}, "name": "SO", "requirementText": "Staff only", "attributesNeeded": ["nationality"], "dependsOn": [], "overrides": [], "lines": [] } ],
-                  "combinedRequirementText": "Staff only", "combinedAttributesNeeded": ["nationality"], "lines": ["Staff only"] }
+                  "rules": [ { "rule":{"artifact":{"kind":"access","id":"ap","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"}, "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"}, "name": "SO", "description": "Staff only", "attributesNeeded": ["membership"], "dependsOn": [], "overrides": [] } ],
+                  "combinedAttributesNeeded": ["membership"] }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
             var req = await client.Access!.DescribeRequirementsAsync("RS/SO");
-            Assert.Single(req.Result.Rules);
-            Assert.Equal("nationality", req.Result.CombinedAttributesNeeded[0]);
+            var rule = Assert.Single(req.Result.Rules);
+            Assert.Equal("Staff only", rule.Description);
+            Assert.Equal("membership", Assert.Single(rule.AttributesNeeded));
+            Assert.Equal("membership", Assert.Single(req.Result.CombinedAttributesNeeded));
             var (_, path, body) = handler.Requests[^1];
             Assert.Equal("/v1/ctx/acme-marking/1.0.0/access/describe-requirements", path);
             Assert.DoesNotContain("\"schemeId\":\"acme", body);
@@ -2011,7 +2013,7 @@ public class ContextClientTests
             ["/access/describe-requirements"] = (HttpStatusCode.OK, """
                 { "marking": "HIGH", "assertions": [],
                   "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"},
-                  "appliedRules": [], "rules": [], "combinedRequirementText": "", "combinedAttributesNeeded": [], "lines": [] }
+                  "appliedRules": [], "rules": [], "combinedAttributesNeeded": [] }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
@@ -2052,7 +2054,7 @@ public class ContextClientTests
                 { "rules": [
                   { "rule":{"artifact":{"kind":"access","id":"ap","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},
                     "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"},
-                    "name":"Staff", "requirementText":"Staff only", "attributesNeeded":["membership"], "dependsOn":[], "overrides":[], "lines":[] }
+                    "name":"Staff", "attributesNeeded":["membership"], "dependsOn":[], "overrides":[] }
                 ] }
                 """),
         };
@@ -2062,6 +2064,7 @@ public class ContextClientTests
             var rules = await client.Access!.RulesAsync();
             Assert.Single(rules);
             Assert.Equal("Staff", rules[0].Name);
+            Assert.Null(rules[0].Description);
 
             var ids = await client.Access.RuleIdsAsync();
             Assert.Equal(new[] { "r1" }, ids);
@@ -2448,7 +2451,7 @@ public class ContextClientJsonArgumentGuardTests
             ["/access/describe-requirements"] = (HttpStatusCode.OK, """
                 { "assertions": [],
                   "access":{"kind":"access","id":"ap","version":"1.0.0"}, "scheme":{"kind":"scheme","id":"s","version":"1.0.0"},
-                  "appliedRules": [], "rules": [], "combinedRequirementText": "", "combinedAttributesNeeded": [], "lines": [] }
+                  "appliedRules": [], "rules": [], "combinedAttributesNeeded": [] }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);

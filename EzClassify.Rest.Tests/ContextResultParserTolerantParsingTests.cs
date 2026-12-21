@@ -65,12 +65,12 @@ public class ContextResultParserTolerantParsingTests
         var view = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
           {"id":"g","name":"Guide","description":"","uncategorized":[],
            "categories":[{"id":"net","label":"Network","items":[{"rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r2","ruleDigest":"sha256:r2"},"name":"Topology","outcomeText":"SENSITIVE","isComputed":true,
-             "whenText":"r1 is active","matcherLabels":["CIDR block"],"dependsOn":[{"rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},"name":"Addresses"}],
+             "description":"Network address ranges","matcherLabels":["CIDR block"],"dependsOn":[{"rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},"name":"Addresses"}],
              "overrides":[]}]}]}
           """);
 
         var rule = Assert.Single(Assert.Single(view.Categories).Items);
-        Assert.Equal(("r2", "SENSITIVE", true, "r1 is active"), (rule.Rule.RuleId, rule.OutcomeText, rule.IsComputed, rule.WhenText));
+        Assert.Equal(("r2", "SENSITIVE", true, "Network address ranges"), (rule.Rule.RuleId, rule.OutcomeText, rule.IsComputed, rule.Description));
         Assert.Equal(new[] { "Addresses" }, rule.DependsOn.Select(link => link.Name));
         Assert.Equal(new[] { "CIDR block" }, rule.MatcherLabels);
     }
