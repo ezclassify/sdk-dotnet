@@ -11,7 +11,7 @@ class sealed EzClassify.AccessDecision : System.IEquatable<EzClassify.AccessDeci
   property public System.Collections.Generic.IReadOnlyList<EzClassify.Warning> Warnings { get; }
 
 class sealed EzClassify.AccessRequirementsDescription : System.IEquatable<EzClassify.AccessRequirementsDescription>
-  ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.DisplayedAssertion> assertions, EzClassify.ArtifactReference access, EzClassify.ArtifactReference scheme, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> appliedRules, System.Collections.Generic.IReadOnlyList<EzClassify.AccessRuleDescription> rules, System.String combinedRequirementText, System.Collections.Generic.IReadOnlyList<System.String> combinedAttributesNeeded)
+  ctor public .ctor(System.Collections.Generic.IReadOnlyList<EzClassify.DisplayedAssertion> assertions, EzClassify.ArtifactReference access, EzClassify.ArtifactReference scheme, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> appliedRules, System.Collections.Generic.IReadOnlyList<EzClassify.AccessRuleDescription> rules, System.Collections.Generic.IReadOnlyList<System.String> combinedAttributesNeeded)
   property public EzClassify.ArtifactReference Access { get; }
   property public EzClassify.ArtifactReference Scheme { get; }
   property public EzClassify.ConceptColor DisplayColor { get; set; }
@@ -19,11 +19,10 @@ class sealed EzClassify.AccessRequirementsDescription : System.IEquatable<EzClas
   property public System.Collections.Generic.IReadOnlyList<EzClassify.DisplayedAssertion> Assertions { get; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> AppliedRules { get; }
   property public System.Collections.Generic.IReadOnlyList<System.String> CombinedAttributesNeeded { get; }
-  property public System.String CombinedRequirementText { get; }
   property public System.String Marking { get; set; }
 
 class sealed EzClassify.AccessRuleDescription : System.IEquatable<EzClassify.AccessRuleDescription>
-  ctor public .ctor(EzClassify.RuleReference rule, EzClassify.ArtifactReference access, EzClassify.ArtifactReference scheme, System.String name, System.String requirementText, System.Collections.Generic.IReadOnlyList<System.String> attributesNeeded, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> dependsOn, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> overrides)
+  ctor public .ctor(EzClassify.RuleReference rule, EzClassify.ArtifactReference access, EzClassify.ArtifactReference scheme, System.String name, System.Collections.Generic.IReadOnlyList<System.String> attributesNeeded, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> dependsOn, System.Collections.Generic.IReadOnlyList<EzClassify.RuleReference> overrides)
   property public EzClassify.ArtifactReference Access { get; }
   property public EzClassify.ArtifactReference Scheme { get; }
   property public EzClassify.RuleReference Rule { get; }
@@ -32,8 +31,6 @@ class sealed EzClassify.AccessRuleDescription : System.IEquatable<EzClassify.Acc
   property public System.Collections.Generic.IReadOnlyList<System.String> AttributesNeeded { get; }
   property public System.String Description { get; set; }
   property public System.String Name { get; }
-  property public System.String RequirementText { get; }
-  property public System.String WhenText { get; set; }
 
 struct EzClassify.AccessRuleOutcome : System.IEquatable<EzClassify.AccessRuleOutcome>
   ctor public .ctor(System.String value)
@@ -1319,7 +1316,6 @@ class sealed EzClassify.GuideRuleView : System.IEquatable<EzClassify.GuideRuleVi
   property public System.String OutcomeText { get; }
   property public System.String Rationale { get; set; }
   property public System.String Reference { get; set; }
-  property public System.String WhenText { get; set; }
 
 class sealed EzClassify.GuideScanResult : System.IEquatable<EzClassify.GuideScanResult>
   ctor public .ctor(EzClassify.RuleReference rule, System.String name, EzClassify.GuideRuleOutcome outcome, System.String guideId, System.Collections.Generic.IReadOnlyList<System.String> matchedKeywords, System.Collections.Generic.IReadOnlyList<EzClassify.GuideScanSpan> spans)

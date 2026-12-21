@@ -360,7 +360,7 @@ public class ContextResultParserTests
     {
         var json = $$"""
           {"marking":"H","assertions":[],"access":{{Artifact}},"scheme":{"kind":"scheme","id":"scheme-1","version":"1.0.0"},
-           "appliedRules":[{{Rule}}],"rules":[],"combinedRequirementText":"membership required","combinedAttributesNeeded":["membership"],"lines":[]}
+           "appliedRules":[{{Rule}}],"rules":[],"combinedAttributesNeeded":["membership"]}
           """;
         var result = ResultParser.Parse(WireReader.ReadAccessRequirementsDescription, json);
         Assert.Equal("rule-1", result.AppliedRules[0].RuleId);
