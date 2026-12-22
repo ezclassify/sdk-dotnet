@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@77502717dd938574900a5be975ca88c842c0e0ef4e808a020b0fb77167a6623f by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@a473e5d5a925f12a169fbc7cde3823600a3bb9835733128ef8b4829245ff709d by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -2383,6 +2383,15 @@ public sealed record ConceptDescription
     /// <summary>Pre-formatted lines for tooltip display (header, description, guidance, rules).</summary>
     public IReadOnlyList<string> Lines { get; }
 
+    /// <summary>Authored part marking for the concept entry, for reference display.</summary>
+    public string? Marking { get; set; }
+
+    /// <summary>Part marking for view values. When absent, display the concept marking.</summary>
+    public string? ViewsMarking { get; set; }
+
+    /// <summary>Part marking for membership. When absent, display the concept marking.</summary>
+    public string? MembersMarking { get; set; }
+
     /// <summary>What the concept means, as the scheme defines it.</summary>
     public string? Definition { get; set; }
 
@@ -2562,6 +2571,15 @@ public sealed record ConceptView
 
     /// <summary>Resolved rendering position within a category (lower = earlier).</summary>
     public double Position { get; }
+
+    /// <summary>Authored part marking for the concept entry, for reference display.</summary>
+    public string? Marking { get; set; }
+
+    /// <summary>Part marking for view values. When absent, display the concept marking.</summary>
+    public string? ViewsMarking { get; set; }
+
+    /// <summary>Part marking for membership. When absent, display the concept marking.</summary>
+    public string? MembersMarking { get; set; }
 
     /// <summary>Portable scheme-default display color pair, present only on concepts in the scheme's category-based <c>color_from</c> mode. Absent otherwise.</summary>
     public ConceptColor? Color { get; set; }
@@ -7061,6 +7079,9 @@ internal static class WireReader
             name: JsonRead.String(value.GetProperty("name")),
             lines: JsonRead.ElementList(value.GetProperty("lines"), item0 => JsonRead.String(item0)))
         {
+            Marking = JsonRead.Present(value, "marking", out var vMarking) ? JsonRead.String(vMarking) : null,
+            ViewsMarking = JsonRead.Present(value, "viewsMarking", out var vViewsMarking) ? JsonRead.String(vViewsMarking) : null,
+            MembersMarking = JsonRead.Present(value, "membersMarking", out var vMembersMarking) ? JsonRead.String(vMembersMarking) : null,
             Definition = JsonRead.Present(value, "definition", out var vDefinition) ? JsonRead.String(vDefinition) : null,
             Guidance = JsonRead.Present(value, "guidance", out var vGuidance) ? JsonRead.String(vGuidance) : null,
             Rules = JsonRead.Present(value, "rules", out var vRules) ? JsonRead.ElementList(vRules, item0 => JsonRead.String(item0)) : null,
@@ -7123,6 +7144,9 @@ internal static class WireReader
             parents: JsonRead.ElementList(value.GetProperty("parents"), item0 => JsonRead.String(item0)),
             position: JsonRead.Number(value.GetProperty("position")))
         {
+            Marking = JsonRead.Present(value, "marking", out var vMarking) ? JsonRead.String(vMarking) : null,
+            ViewsMarking = JsonRead.Present(value, "viewsMarking", out var vViewsMarking) ? JsonRead.String(vViewsMarking) : null,
+            MembersMarking = JsonRead.Present(value, "membersMarking", out var vMembersMarking) ? JsonRead.String(vMembersMarking) : null,
             Color = JsonRead.Present(value, "color", out var vColor) ? ReadConceptColor(vColor) : null,
             Rank = JsonRead.Present(value, "rank", out var vRank) ? JsonRead.Number(vRank) : null,
             Tier = JsonRead.Present(value, "tier", out var vTier) ? JsonRead.String(vTier) : null,
