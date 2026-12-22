@@ -99,7 +99,7 @@ public class RequestSchemaConformanceTests
             ["scheme.notices"] = ("scheme/notices", c => c.Schemes!.Get("source").NoticesAsync(new[] { Level })),
             ["scheme.apply-preset"] = ("scheme/apply-preset", c => c.Schemes!.Get("source").ApplyPresetAsync(
                 "default-label", outputFormat: "banner")),
-            ["guide.scan"] = ("guide/scan", c => c.Guide!.ScanAsync("secret text", guideId: "g1")),
+            ["guide.scan"] = ("guide/scan", c => c.Guide!.ScanAsync("budget text", guideId: "g1")),
             ["guide.evaluate"] = ("guide/evaluate", c => c.Guide!.EvaluateAsync(new[] { new GuideSelection("g1", new[] { "r1" }) })),
             ["access.check"] = ("access/check", c => c.Access!.CheckAsync(
                 new[] { Level }, """{ "clearance": "high" }""", environmentJson: """{ "orgs": ["org-1"] }""")),

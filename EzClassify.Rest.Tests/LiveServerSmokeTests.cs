@@ -41,9 +41,9 @@ public class LiveServerSmokeTests
 
     // A Context whose guide nominates a finding in GuideText.
     private static string GuideContextId =>
-        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_CONTEXT_ID") ?? "capco-demo";
+        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_CONTEXT_ID") ?? "cedar-valley";
     private static string GuideText =>
-        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_TEXT") ?? "A test is scheduled for 12 March.";
+        Environment.GetEnvironmentVariable("EZC_SMOKE_GUIDE_TEXT") ?? "The supplier bid is attached.";
 
     private readonly ITestOutputHelper _output;
 

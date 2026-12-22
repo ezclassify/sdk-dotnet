@@ -7,9 +7,8 @@ namespace EzClassify.Tests;
 
 public class ContextResultParserTests
 {
-    // Two entries of the formats body the runtime serves for the public ISM demo
-    // Context. The first is a sequence format; the second writes XML attributes
-    // and has no global separator, which the contract makes optional.
+    // The same team labels in two formats. The XML attributes have no global
+    // separator, which the contract makes optional.
     private const string DemoFormatsBody = """
         [
           {
@@ -20,47 +19,47 @@ public class ContextResultParserTests
             "separator": "//",
             "categoryOrder": [
               "classification",
-              "sci_controls",
-              "aem",
-              "dissemination",
-              "rel_to_countries",
-              "display_only_countries"
+              "project_groups",
+              "work_areas",
+              "sharing",
+              "recipient_teams",
+              "review_teams"
             ],
             "categorySeparators": {
-              "sci_controls": "/",
-              "aem": "/",
-              "dissemination": "/",
-              "rel_to_countries": ", ",
-              "display_only_countries": ", "
+              "project_groups": "/",
+              "work_areas": "/",
+              "sharing": "/",
+              "recipient_teams": ", ",
+              "review_teams": ", "
             },
             "separatorBefore": {
-              "sci_controls": "//",
-              "aem": "//",
-              "dissemination": "//",
-              "rel_to_countries": " ",
-              "display_only_countries": " "
+              "project_groups": "//",
+              "work_areas": "//",
+              "sharing": "//",
+              "recipient_teams": " ",
+              "review_teams": " "
             },
             "categoryTiers": {
-              "sci_controls": [
+              "project_groups": [
                 {
-                  "tier": "compartment",
+                  "tier": "team",
                   "attachedBy": "-",
                   "view": "default"
                 },
                 {
-                  "tier": "subcompartment",
+                  "tier": "subteam",
                   "attachedBy": " ",
                   "view": "default"
                 }
               ],
-              "aem": [
+              "work_areas": [
                 {
-                  "tier": "compartment",
+                  "tier": "team",
                   "attachedBy": "-",
                   "view": "default"
                 },
                 {
-                  "tier": "subcompartment",
+                  "tier": "subteam",
                   "attachedBy": " ",
                   "view": "default"
                 }
@@ -68,47 +67,47 @@ public class ContextResultParserTests
             },
             "headers": [
               {
-                "concept": "REL-TO",
-                "headerCategory": "dissemination",
-                "category": "rel_to_countries",
+                "concept": "SHARE-WITH",
+                "headerCategory": "sharing",
+                "category": "recipient_teams",
                 "position": "prefix"
               },
               {
-                "concept": "DISPLAY-ONLY",
-                "headerCategory": "dissemination",
-                "category": "display_only_countries",
+                "concept": "REVIEW-BY",
+                "headerCategory": "sharing",
+                "category": "review_teams",
                 "position": "prefix"
               }
             ]
           },
           {
-            "id": "ism",
+            "id": "attributes",
             "surface": "classification",
             "mode": "block",
-            "view": "ism",
+            "view": "attributes",
             "categoryOrder": [
               "classification",
-              "sci_controls",
-              "aem",
-              "dissemination",
-              "rel_to_countries",
-              "display_only_countries",
-              "classified_by",
-              "reason_code",
-              "derivative_source_type",
-              "declass_exempt_code",
-              "declass_type",
-              "declass_exempt_limit",
-              "declass_event_date"
+              "project_groups",
+              "work_areas",
+              "sharing",
+              "recipient_teams",
+              "review_teams",
+              "owner",
+              "reason",
+              "source_type",
+              "retention_code",
+              "retention_type",
+              "retention_limit",
+              "review_date"
             ],
             "categorySeparators": {
-              "sci_controls": " ",
-              "aem": " ",
-              "dissemination": " ",
-              "rel_to_countries": " ",
-              "display_only_countries": " ",
-              "reason_code": " ",
-              "declass_exempt_code": " "
+              "project_groups": " ",
+              "work_areas": " ",
+              "sharing": " ",
+              "recipient_teams": " ",
+              "review_teams": " ",
+              "reason": " ",
+              "retention_code": " "
             },
             "syntax": {
               "type": "xml-attributes"
@@ -213,21 +212,21 @@ public class ContextResultParserTests
     {
         var formats = ResultParser.ParseList(WireReader.ReadFormatView, DemoFormatsBody);
 
-        Assert.Equal(new[] { "portion", "ism" }, formats.Select(f => f.Id));
+        Assert.Equal(new[] { "portion", "attributes" }, formats.Select(f => f.Id));
         Assert.Equal("//", formats[0].Separator);
         Assert.Null(formats[1].Separator);
 
         var sequence = formats[0];
         Assert.Equal("classification", sequence.Surface);
         Assert.Equal(RenderFormatMode.Inline, sequence.Mode);
-        Assert.Equal("/", sequence.CategorySeparators!["sci_controls"]);
-        Assert.Equal("//", sequence.SeparatorBefore!["dissemination"]);
-        var tiers = sequence.CategoryTiers!["sci_controls"];
-        Assert.Equal(new[] { "compartment", "subcompartment" }, tiers.Select(t => t.Tier));
+        Assert.Equal("/", sequence.CategorySeparators!["project_groups"]);
+        Assert.Equal("//", sequence.SeparatorBefore!["sharing"]);
+        var tiers = sequence.CategoryTiers!["project_groups"];
+        Assert.Equal(new[] { "team", "subteam" }, tiers.Select(t => t.Tier));
         Assert.Equal("-", tiers[0].AttachedBy);
         Assert.Null(tiers[0].HeadView);
         var header = sequence.Headers![0];
-        Assert.Equal(("REL-TO", "dissemination", "rel_to_countries", FormatHeaderPosition.Prefix),
+        Assert.Equal(("SHARE-WITH", "sharing", "recipient_teams", FormatHeaderPosition.Prefix),
             (header.Concept, header.HeaderCategory, header.Category, header.Position));
         Assert.Null(sequence.Syntax);
 

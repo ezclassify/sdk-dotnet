@@ -35,13 +35,13 @@ public class ContextResultParserTolerantParsingTests
     public void SchemeView_ReportsTheDocumentsOverallMarking()
     {
         var marked = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
-          {"id":"acme","name":"Acme","description":"d","marking":"UNCLASSIFIED","categories":[],"uncategorized":[]}
+          {"id":"acme","name":"Acme","description":"d","marking":"PUBLIC","categories":[],"uncategorized":[]}
           """);
         var unmarked = ResultParser.Parse(WireReader.ReadSchemeStructuralView, """
           {"id":"acme","name":"Acme","description":"d","categories":[],"uncategorized":[]}
           """);
 
-        Assert.Equal("UNCLASSIFIED", marked.Marking);
+        Assert.Equal("PUBLIC", marked.Marking);
         Assert.Null(unmarked.Marking);
     }
 
@@ -49,13 +49,13 @@ public class ContextResultParserTolerantParsingTests
     public void GuideView_ReportsTheDocumentsOverallMarking()
     {
         var marked = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
-          {"id":"g","name":"Guide","description":"","marking":"UNCLASSIFIED","categories":[],"uncategorized":[]}
+          {"id":"g","name":"Guide","description":"","marking":"PUBLIC","categories":[],"uncategorized":[]}
           """);
         var unmarked = ResultParser.Parse(WireReader.ReadGuideStructuralView, """
           {"id":"g","name":"Guide","description":"","categories":[],"uncategorized":[]}
           """);
 
-        Assert.Equal("UNCLASSIFIED", marked.Marking);
+        Assert.Equal("PUBLIC", marked.Marking);
         Assert.Null(unmarked.Marking);
     }
 
@@ -83,14 +83,14 @@ public class ContextResultParserTolerantParsingTests
           """);
         using var inference = JsonDocument.Parse("""{"ruleId":"r1","conceptId":"B","conceptName":"Bravo","explanation":"e"}""");
         var notices = ResultParser.ParseList(WireReader.ReadNotice, """
-          [{"conceptId":"B","conceptName":"Bravo","type":"handling","text":"t","required":true,"views":{"ism":"BR"}}]
+          [{"conceptId":"B","conceptName":"Bravo","type":"handling","text":"t","required":true,"views":{"short":"BR"}}]
           """);
 
         var parsedEntry = ResultParser.Parse(WireReader.ReadTraceEntry, entry.RootElement);
         Assert.Equal("Bravo", parsedEntry.ConceptName);
         Assert.Equal("share", parsedEntry.CategoryId);
         Assert.Equal("Bravo", ResultParser.Parse(WireReader.ReadTraceInference, inference.RootElement).ConceptName);
-        Assert.Equal("BR", Assert.Single(notices).Views!["ism"]);
+        Assert.Equal("BR", Assert.Single(notices).Views!["short"]);
     }
 
     [Fact]

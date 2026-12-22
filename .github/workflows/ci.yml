@@ -34,6 +34,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Check public examples
+        run: python3 .github/check-public-examples.py
+
       # Spec and generator integrity. The vendored OpenAPI and gen.mjs are
       # checked against the hashes MANIFEST.json records before anything is
       # installed. The expected values are read inside the shell rather than

@@ -25,7 +25,7 @@ The package targets `netstandard2.0` and also ships a `net8.0` build. CI builds 
 
 ## Quick start
 
-Start the free developer runtime. It is one container that serves the built-in Contexts, such as `capco-demo` and `cedar-valley`, over real HTTP, with no license, credentials or account.
+Start the free developer runtime. It is one container that serves the built-in Contexts, such as `tlp` and `cedar-valley`, over real HTTP, with no license, credentials or account.
 
 ```sh
 docker run --rm -p 3000:8080 ghcr.io/ezclassify/dev
@@ -55,27 +55,29 @@ granted=False
 
 ### Validate, roll up and check access
 
-The `capco-demo` Context on the developer runtime is a demo subset of CAPCO. It validates a marking, rolls several markings up into one overall marking, and checks access for a user. The guides and access rules in it are notional demo content.
+Cedar Valley combines the markings on three files into one label for the packet.
+The district reader has the right clearance but lacks permission to see financial information.
 
 ```csharp
 using EzClassify;
 
 using var ctx = await EzClassifyClient.ConnectAsync(
-    "http://localhost:3000", "capco-demo", "1.0.0");
+    "http://localhost:3000", "cedar-valley", "1.0.0");
 
-var read = (await ctx.Scheme!.ValidateAsync("SECRET//NOFORN")).Result;
+var read = (await ctx.Scheme!.ValidateAsync("CONFIDENTIAL//FINANCIAL INFORMATION")).Result;
 Console.WriteLine($"{read.Rendered} valid={read.Valid}");
 
 var overall = (await ctx.Scheme.AggregateAsync(new[]
 {
-    "SECRET//REL TO USA, GBR, CAN",
-    "CONFIDENTIAL//REL TO USA, GBR",
-    "UNCLASSIFIED",
+    "INTERNAL//STUDENT TRANSPORTATION SERVICES",
+    "CONFIDENTIAL//FINANCIAL INFORMATION",
+    "PUBLIC",
 })).Result;
 Console.WriteLine(overall.Rendered);
 
 var decision = (await ctx.Access!.CheckAsync(
-    "SECRET//NOFORN", """{"clearance":"SECRET","nationality":"GBR"}""")).Result;
+    "CONFIDENTIAL//FINANCIAL INFORMATION",
+    """{"clearance":"CONFIDENTIAL","recipient_organizations":["CEDAR_VALLEY_DISTRICT"]}""")).Result;
 Console.WriteLine($"granted={decision.Granted}");
 foreach (var rule in decision.Rules)
     if (rule.Outcome != AccessRuleOutcome.NotApplicable)
@@ -83,15 +85,13 @@ foreach (var rule in decision.Rules)
 ```
 
 ```text
-SECRET//NOFORN valid=True
-SECRET//REL TO USA, GBR
+CONFIDENTIAL//FINANCIAL INFORMATION valid=True
+CONFIDENTIAL//FINANCIAL INFORMATION
 granted=False
-  Clearance level: granted
-  NOFORN: USA nationality claim required (demo): denied
-  Foreign disclosure: USA, or named on the REL TO or DISPLAY ONLY list (demo): denied
+  Protection clearance: granted
+  Sensitive content permissions: denied
+  Recipient organization: granted
 ```
-
-The reader meets the clearance level. The demo policy denies access because the reader has a GBR nationality claim and the document carries NOFORN with no foreign release authorization.
 
 ### Swap to your runtime
 

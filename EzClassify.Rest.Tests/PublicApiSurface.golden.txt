@@ -274,7 +274,10 @@ class sealed EzClassify.ConceptDescription : System.IEquatable<EzClassify.Concep
   property public System.String ConceptId { get; }
   property public System.String Definition { get; set; }
   property public System.String Guidance { get; set; }
+  property public System.String Marking { get; set; }
+  property public System.String MembersMarking { get; set; }
   property public System.String Name { get; }
+  property public System.String ViewsMarking { get; set; }
 
 class sealed EzClassify.ConceptModernization : System.IEquatable<EzClassify.ConceptModernization>
   ctor public .ctor(System.String conceptId, System.String replacedConceptId, System.String conceptDisplay, System.String replacedConceptDisplay)
@@ -350,8 +353,11 @@ class sealed EzClassify.ConceptView : System.IEquatable<EzClassify.ConceptView>
   property public System.String DeprecatedReplacement { get; set; }
   property public System.String Guidance { get; set; }
   property public System.String Id { get; }
+  property public System.String Marking { get; set; }
+  property public System.String MembersMarking { get; set; }
   property public System.String Name { get; }
   property public System.String Tier { get; set; }
+  property public System.String ViewsMarking { get; set; }
 
 struct EzClassify.ConditionOutcome : System.IEquatable<EzClassify.ConditionOutcome>
   ctor public .ctor(System.String value)
