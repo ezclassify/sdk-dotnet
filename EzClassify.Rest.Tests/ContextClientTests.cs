@@ -904,17 +904,17 @@ public class ContextClientTests
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
             ["/scheme/check-coverage"] = (HttpStatusCode.OK, """
-                { "covered": false, "missing": [ { "conceptId": "RD", "categoryId": "ctrl", "confidence": "certain", "source": "parse" } ],
-                  "missingLabels": ["RD"], "excess": [], "excessLabels": [], "rendered": "RS/RD" }
+                { "covered": false, "missing": [ { "conceptId": "CTRL-A", "categoryId": "ctrl", "confidence": "certain", "source": "parse" } ],
+                  "missingLabels": ["CTRL-A"], "excess": [], "excessLabels": [], "rendered": "RS/CTRL-A" }
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            var report = await client.Scheme!.CheckCoverageAsync("RS/RD", new[] { "RS" });
+            var report = await client.Scheme!.CheckCoverageAsync("RS/CTRL-A", new[] { "RS" });
             Assert.False(report.Result.Covered);
             Assert.Single(report.Result.Missing);
-            Assert.Equal("RD", report.Result.MissingLabels[0]);
+            Assert.Equal("CTRL-A", report.Result.MissingLabels[0]);
             Assert.Empty(report.Result.Excess);
             Assert.Empty(report.Result.ExcessLabels);
             Assert.Null(report.Result.Refusals);
@@ -972,13 +972,13 @@ public class ContextClientTests
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
             ["/scheme/notices"] = (HttpStatusCode.OK, """
-                [ { "conceptId": "RD", "conceptName": "Restricted Section", "type": "handling", "text": "Sharing controlled", "required": true, "futureServerField": "value" } ]
+                [ { "conceptId": "CTRL-A", "conceptName": "Control A", "type": "handling", "text": "Sharing controlled", "required": true, "futureServerField": "value" } ]
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            var assertions = new[] { new Assertion(categoryId: "ctrl", conceptId: "RD", confidence: AssertionConfidence.Certain, source: "parse") };
+            var assertions = new[] { new Assertion(categoryId: "ctrl", conceptId: "CTRL-A", confidence: AssertionConfidence.Certain, source: "parse") };
             var notices = await client.Scheme!.NoticesAsync(assertions);
             Assert.Single(notices.Result);
             Assert.Equal("handling", notices.Result[0].Type.ToWire());
@@ -1804,13 +1804,13 @@ public class ContextClientTests
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
             ["/guide/scan"] = (HttpStatusCode.OK, """
-                [ { "rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},"name":"Rule","outcome":{}, "matchedKeywords": ["secret"], "spans": [{"span":{"start":0,"end":6},"label": "secret" }], "guideId": "g1" } ]
+                [ { "rule":{"artifact":{"kind":"guide","id":"g1","version":"1.0.0"},"ruleId":"r1","ruleDigest":"sha256:r1"},"name":"Rule","outcome":{}, "matchedKeywords": ["budget"], "spans": [{"span":{"start":0,"end":6},"label": "budget" }], "guideId": "g1" } ]
                 """),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            var results = await client.Guide!.ScanAsync("secret text", "g1");
+            var results = await client.Guide!.ScanAsync("budget text", "g1");
             Assert.Single(results.Result);
             Assert.Equal("r1", results.Result[0].Rule.RuleId);
             var (_, path, body) = handler.Requests[^1];
@@ -2078,12 +2078,12 @@ public class ContextClientTests
     {
         var routes = new Dictionary<string, (HttpStatusCode, string)>
         {
-            ["/access/rules"] = (HttpStatusCode.OK, """{ "marking": "UNCLASSIFIED", "rules": [] }"""),
+            ["/access/rules"] = (HttpStatusCode.OK, """{ "marking": "PUBLIC", "rules": [] }"""),
         };
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
         using (client)
         {
-            Assert.Equal("UNCLASSIFIED", await client.Access!.MarkingAsync());
+            Assert.Equal("PUBLIC", await client.Access!.MarkingAsync());
             Assert.Empty(await client.Access.RulesAsync());
             Assert.Single(handler.Requests.FindAll(request => request.Path == "/v1/ctx/acme-marking/1.0.0/access/rules"));
         }

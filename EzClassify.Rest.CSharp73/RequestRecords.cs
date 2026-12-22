@@ -16,7 +16,7 @@ namespace EzClassify.CSharp73
             {
                 Value = "text",
                 SourceRule = "rule-1",
-                ReplacedConceptId = "SECRET",
+                ReplacedConceptId = "RESTRICTED",
             };
         }
 

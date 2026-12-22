@@ -168,7 +168,7 @@ public class ResultParserWarningDefaultsTests
             {
               "kind": "deprecation",
               "message": "X is deprecated",
-              "conceptId": "RD",
+              "conceptId": "CTRL-A",
               "categoryId": "ctrl",
               "ruleId": "rule-42",
               "replacement": "SO"
@@ -177,7 +177,7 @@ public class ResultParserWarningDefaultsTests
         var w = ResultParser.Parse(WireReader.ReadWarning, doc.RootElement);
 
         Assert.Equal(WarningKind.Deprecation, w.Kind);
-        Assert.Equal("RD", w.ConceptId);
+        Assert.Equal("CTRL-A", w.ConceptId);
         Assert.Equal("ctrl", w.CategoryId);
         Assert.Equal("rule-42", w.RuleId);
         Assert.Equal("SO", w.Replacement);
@@ -389,10 +389,10 @@ public class ResultParserProcessResultTests
               }],
               "proposedFixes": [{
                 "resolves":["e1"],
-                "message": "Add AR to satisfy the SCI rule",
+                "message": "Add AR to satisfy the handling rule",
                 "rendered": "RS/AR",
-                "keeps": [{"conceptId": "RS", "categoryId": "level"}, {"conceptId": "AR", "categoryId": "sci"}],
-                "adds": [{"conceptId": "AR", "categoryId": "sci"}],
+                "keeps": [{"conceptId": "RS", "categoryId": "level"}, {"conceptId": "AR", "categoryId": "handling"}],
+                "adds": [{"conceptId": "AR", "categoryId": "handling"}],
                 "removes": [{"conceptId": "S", "categoryId": "level"}]
               }]
             }
@@ -412,12 +412,12 @@ public class ResultParserProcessResultTests
 
         Assert.Single(r.ProposedFixes);
         var proposed = r.ProposedFixes[0];
-        Assert.Equal("Add AR to satisfy the SCI rule", proposed.Message);
+        Assert.Equal("Add AR to satisfy the handling rule", proposed.Message);
         Assert.Equal("RS/AR", proposed.Rendered);
         Assert.Equal(2, proposed.Keeps.Count);
         Assert.Equal(new AssertionReference(conceptId: "RS", categoryId: "level"), proposed.Keeps[0]);
-        Assert.Equal(new AssertionReference(conceptId: "AR", categoryId: "sci"), proposed.Keeps[1]);
-        Assert.Equal(new[] { new AssertionReference(conceptId: "AR", categoryId: "sci") }, proposed.Adds);
+        Assert.Equal(new AssertionReference(conceptId: "AR", categoryId: "handling"), proposed.Keeps[1]);
+        Assert.Equal(new[] { new AssertionReference(conceptId: "AR", categoryId: "handling") }, proposed.Adds);
         Assert.Equal(new[] { new AssertionReference(conceptId: "S", categoryId: "level") }, proposed.Removes);
     }
 
@@ -436,18 +436,18 @@ public class ResultParserProcessResultTests
         // What explain answers. No other result carries the trace.
         using var doc = JsonDocument.Parse("""
             {
-              "input": "s//si",
+              "input": "s//staff",
               "schemeId": "cedar-valley-protection",
               "rendered": "RS/AR",
               "entries": [{"stage": "repair", "action": "uppercase", "detail": "S -> uppercase", "conceptId": "S", "ruleId": "case-1", "triggerConceptIds": ["S"]}],
               "repairs": [{"ruleId": "case-1", "description": "normalize case", "before": "s", "after": "S", "cosmetic": true}],
-              "inferences": [{"ruleId": "sci-1", "conceptId": "AR", "explanation": "AR from context"}],
+              "inferences": [{"ruleId": "handling-1", "conceptId": "AR", "explanation": "AR from context"}],
               "validationErrors": [{"kind": "rule", "ruleId": "need-caveat", "message": "caveat required"}],
               "finalAssertions": [{"categoryId": "level", "conceptId": "RS", "confidence": "certain", "source": "parse"}]
             }
             """);
         var ex = ResultParser.Parse(WireReader.ReadExplanationTrace, doc.RootElement);
-        Assert.Equal("s//si", ex.Input);
+        Assert.Equal("s//staff", ex.Input);
         Assert.Equal("cedar-valley-protection", ex.SchemeId);
         Assert.Equal("RS/AR", ex.Rendered);
         Assert.Single(ex.Entries);
@@ -478,7 +478,7 @@ public class ResultParserProcessResultTests
 
     [Theory]
     [InlineData(
-        "add", """{"kind":"rule","ruleId":"r1","action":"add","adds":[{"conceptId":"AR","categoryId":"sci"}],"message":"m"}""",
+        "add", """{"kind":"rule","ruleId":"r1","action":"add","adds":[{"conceptId":"AR","categoryId":"handling"}],"message":"m"}""",
         true, false)]
     [InlineData(
         "remove", """{"kind":"rule","ruleId":"r1","action":"remove","removes":[{"conceptId":"S","categoryId":"level"}],"message":"m"}""",
@@ -535,7 +535,7 @@ public class ResultParserSuggestionsTests
                 "selected": false,
                 "views": {"default": "SO", "long": "STAFF ACCESS ONLY"},
                 "gated": true,
-                "requires": [{"conceptId":"REL-blocker","display":"REL BLOCKER"}]
+                "requires": [{"conceptId":"team-blocker","display":"TEAM BLOCKER"}]
               }]
             }
             """;
@@ -545,7 +545,7 @@ public class ResultParserSuggestionsTests
         var row = Assert.IsType<ConceptSuggestion>(result[0]);
         Assert.Equal("STAFF ACCESS ONLY", row.Views["long"]);
         Assert.True(row.Gated);
-        Assert.Equal(new SuggestionRequirement("REL-blocker", "REL BLOCKER"), Assert.Single(row.Requires!));
+        Assert.Equal(new SuggestionRequirement("team-blocker", "TEAM BLOCKER"), Assert.Single(row.Requires!));
     }
 
     [Fact]

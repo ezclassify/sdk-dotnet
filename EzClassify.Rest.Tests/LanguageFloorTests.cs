@@ -22,7 +22,7 @@ public class LanguageFloorTests
         Assert.Equal("user", fact.Source);
         Assert.Equal("text", fact.Value);
         Assert.Equal("rule-1", fact.SourceRule);
-        Assert.Equal("SECRET", fact.ReplacedConceptId);
+        Assert.Equal("RESTRICTED", fact.ReplacedConceptId);
     }
 
     [Fact]

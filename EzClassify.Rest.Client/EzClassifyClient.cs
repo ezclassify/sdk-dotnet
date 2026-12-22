@@ -41,16 +41,18 @@ public sealed record ContextCacheOptions
 /// <para>Uses the remote server's GET discovery and read endpoints and JSON POST
 /// operation endpoints; no local runtime is required.</para>
 ///
-/// <para>Example against the <c>capco-demo</c> Context of the free developer runtime, a demo
-/// subset of IC Classification and Control Markings (CAPCO):</para>
+/// <para>Example against the <c>cedar-valley</c> Context of the free developer runtime,
+/// which models a fictional school district.</para>
 /// <code>
-/// using var ctx = await EzClassifyClient.ConnectAsync("http://localhost:3000", "capco-demo", "1.0.0");
-/// var read = (await ctx.Scheme!.ValidateAsync("SECRET//NOFORN")).Result;   // read.Valid is true
+/// using var ctx = await EzClassifyClient.ConnectAsync("http://localhost:3000", "cedar-valley", "1.0.0");
+/// var read = (await ctx.Scheme!.ValidateAsync("CONFIDENTIAL//FINANCIAL INFORMATION")).Result;   // read.Valid is true
 /// var overall = (await ctx.Scheme.AggregateAsync(new[] {
-///     "SECRET//REL TO USA, GBR, CAN", "CONFIDENTIAL//REL TO USA, GBR", "UNCLASSIFIED" })).Result;
-/// // overall.Rendered is "SECRET//REL TO USA, GBR"
+///     "INTERNAL//STUDENT TRANSPORTATION SERVICES",
+///     "CONFIDENTIAL//FINANCIAL INFORMATION", "PUBLIC" })).Result;
+/// // overall.Rendered is "CONFIDENTIAL//FINANCIAL INFORMATION"
 /// var decision = (await ctx.Access!.CheckAsync(
-///     "SECRET//NOFORN", """{"clearance":"SECRET","nationality":"GBR"}""")).Result;
+///     "CONFIDENTIAL//FINANCIAL INFORMATION",
+///     """{"clearance":"CONFIDENTIAL","recipient_organizations":["CEDAR_VALLEY_DISTRICT"]}""")).Result;
 /// // decision.Granted is false
 /// </code>
 ///
