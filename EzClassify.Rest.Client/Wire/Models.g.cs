@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@a473e5d5a925f12a169fbc7cde3823600a3bb9835733128ef8b4829245ff709d by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@cb51315d867973a4e0d3e312e54b3c40771a49f70fe48ec6f7830e8eb9c0fb24 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
