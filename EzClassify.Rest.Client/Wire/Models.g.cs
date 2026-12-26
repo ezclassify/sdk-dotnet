@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@cb51315d867973a4e0d3e312e54b3c40771a49f70fe48ec6f7830e8eb9c0fb24 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@32a12c2bcbe4b99f6422c3687e09fe472460da5615362f42b2e8039fb95e8d37 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -2590,7 +2590,7 @@ public sealed record ConceptView
     /// <summary>Tier label: marks this concept as a partial marking.</summary>
     public string? Tier { get; set; }
 
-    /// <summary>For group concepts: the member concept IDs.</summary>
+    /// <summary>For group concepts: the member concept IDs. A group is expanded to its members only to compare it. A marking is written with the codes its author wrote, so a member stated beside its group is written too.</summary>
     public IReadOnlyList<string>? Members { get; set; }
 
     /// <summary>Scope IDs this concept is visible in.</summary>
@@ -4358,6 +4358,37 @@ public sealed record FormatHeaderAssociation
     public FormatHeaderPosition Position { get; }
 }
 
+/// <summary>Several values a format writes together that have a name or a written form of their own, with the text the format writes for them.</summary>
+public sealed record FormatPhrase
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="text">What this format writes for the values, whether or not it is irregular.</param>
+    /// <param name="concepts">The concepts the text stands for, each with its category, in the order the format writes them.</param>
+    public FormatPhrase(string text, IReadOnlyList<AssertionReference> concepts)
+    {
+        Text = text ?? throw new ArgumentNullException(nameof(text));
+        Concepts = concepts ?? throw new ArgumentNullException(nameof(concepts));
+    }
+
+    /// <summary>What this format writes for the values, whether or not it is irregular.</summary>
+    public string Text { get; }
+
+    /// <summary>The concepts the text stands for, each with its category, in the order the format writes them.</summary>
+    public IReadOnlyList<AssertionReference> Concepts { get; }
+
+    /// <summary>Human-readable name of the phrase.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Human-readable definition of the phrase from its governing authority.</summary>
+    public string? Definition { get; set; }
+
+    /// <summary>Usage guidance for when and how to apply the phrase.</summary>
+    public string? Guidance { get; set; }
+
+    /// <summary>Where in the governing document the phrase was read from.</summary>
+    public string? Citation { get; set; }
+}
+
 /// <summary>A format's encoding: which framing it uses, and nothing about the settings that framing takes, which are authoring content.</summary>
 public sealed record FormatSyntax
 {
@@ -4438,6 +4469,9 @@ public sealed record FormatView
 
     /// <summary>Headings this format writes, paired with the lists they head.</summary>
     public IReadOnlyList<FormatHeaderAssociation>? Headers { get; set; }
+
+    /// <summary>Phrases the scheme declares a written form for, in any format, that this format writes, each with the text this format writes for it.</summary>
+    public IReadOnlyList<FormatPhrase>? Phrases { get; set; }
 
     /// <summary>Encoding. Absent means plain text.</summary>
     public FormatSyntax? Syntax { get; set; }
@@ -5850,7 +5884,7 @@ public sealed record RenderAssessment
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="emitted">Facts this render wrote.</param>
     /// <param name="omitted">Facts this render did not write.</param>
-    /// <param name="collapsed">Groups of facts that collapsed into one written equivalent.</param>
+    /// <param name="collapsed">Facts written as one, in lists: a concept with a broader one its text already implies, or a group with the members only its expansion added. A member the author stated is written, so it is not listed here.</param>
     /// <param name="conflicts">Fields that two assertions both claim.</param>
     /// <param name="unrepresentable">Facts that cannot be written in this format at all, and outputs refused whole.</param>
     public RenderAssessment(IReadOnlyList<AssertionReference> emitted, IReadOnlyList<AssertionReference> omitted, IReadOnlyList<IReadOnlyList<AssertionReference>> collapsed, IReadOnlyList<RenderFieldConflict> conflicts, IReadOnlyList<UnrepresentableValue> unrepresentable)
@@ -5868,7 +5902,7 @@ public sealed record RenderAssessment
     /// <summary>Facts this render did not write.</summary>
     public IReadOnlyList<AssertionReference> Omitted { get; }
 
-    /// <summary>Groups of facts that collapsed into one written equivalent.</summary>
+    /// <summary>Facts written as one, in lists: a concept with a broader one its text already implies, or a group with the members only its expansion added. A member the author stated is written, so it is not listed here.</summary>
     public IReadOnlyList<IReadOnlyList<AssertionReference>> Collapsed { get; }
 
     /// <summary>Fields that two assertions both claim.</summary>
@@ -7852,6 +7886,20 @@ internal static class WireReader
             position: new FormatHeaderPosition(JsonRead.String(value.GetProperty("position"))));
     }
 
+    internal static FormatPhrase ReadFormatPhrase(JsonElement value)
+    {
+        JsonRead.RequireObject(value, "FormatPhrase");
+        return new FormatPhrase(
+            text: JsonRead.String(value.GetProperty("text")),
+            concepts: JsonRead.ElementList(value.GetProperty("concepts"), item0 => ReadAssertionReference(item0)))
+        {
+            Name = JsonRead.Present(value, "name", out var vName) ? JsonRead.String(vName) : null,
+            Definition = JsonRead.Present(value, "definition", out var vDefinition) ? JsonRead.String(vDefinition) : null,
+            Guidance = JsonRead.Present(value, "guidance", out var vGuidance) ? JsonRead.String(vGuidance) : null,
+            Citation = JsonRead.Present(value, "citation", out var vCitation) ? JsonRead.String(vCitation) : null,
+        };
+    }
+
     internal static FormatSyntax ReadFormatSyntax(JsonElement value)
     {
         JsonRead.RequireObject(value, "FormatSyntax");
@@ -7881,6 +7929,7 @@ internal static class WireReader
             CategoryTiers = JsonRead.Present(value, "categoryTiers", out var vCategoryTiers) ? JsonRead.Map(vCategoryTiers, item0 => JsonRead.ElementList(item0, item1 => ReadTierComposition(item1))) : null,
             CategoryEach = JsonRead.Present(value, "categoryEach", out var vCategoryEach) ? JsonRead.Map(vCategoryEach, item0 => ReadEachAffix(item0)) : null,
             Headers = JsonRead.Present(value, "headers", out var vHeaders) ? JsonRead.ElementList(vHeaders, item0 => ReadFormatHeaderAssociation(item0)) : null,
+            Phrases = JsonRead.Present(value, "phrases", out var vPhrases) ? JsonRead.ElementList(vPhrases, item0 => ReadFormatPhrase(item0)) : null,
             Syntax = JsonRead.Present(value, "syntax", out var vSyntax) ? ReadFormatSyntax(vSyntax) : null,
         };
     }
