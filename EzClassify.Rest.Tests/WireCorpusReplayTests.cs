@@ -375,6 +375,13 @@ public class WireCorpusReplayTests
                 SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count);
                 Assert.Equal(body["result"]!["recognition"] is null, r.Result.Recognition is null);
             })),
+        ["ctx-scheme-validate.refused"] = Ctx("ez-full", "ctx-scheme-validate.refused",
+            async c => await c.Scheme!.ValidateAsync("OPEN / UNREADABLE"),
+            Check<ContextSchemeValidateResult>((r, body) =>
+            {
+                SameMarking(body["result"]!, r.Result.Valid, r.Result.InputWasValid, r.Result.Rendered, r.Result.Assertions.Count);
+                Assert.All(r.Result.Assertions, fact => Assert.True(fact.Refused));
+            })),
         ["ctx-scheme-explain.ok"] = Ctx("ez-full", "ctx-scheme-explain.ok",
             async c => await c.Scheme!.ExplainAsync("OPEN"),
             Check<ContextSchemeExplainResult>((r, body) =>
@@ -521,6 +528,10 @@ public class WireCorpusReplayTests
         ["ctx-access-check.assertions"] = Ctx("ez-full", "ctx-access-check.assertions",
             async c => await c.Access!.CheckAsync(new[] { Open }, Clearance, RecordedEnvironment("ctx-access-check.assertions")),
             Check<ContextAccessDecisionResult>((r, body) => Assert.Equal(body["result"]!["granted"]!.GetValue<bool>(), r.Result.Granted))),
+        ["ctx-access-check.refused-assertions"] = Ctx("ez-full", "ctx-access-check.refused-assertions",
+            async c => await c.Access!.CheckAsync(
+                new[] { new Assertion(categoryId: "level", conceptId: "OPEN", confidence: AssertionConfidence.Certain, source: "parse") { Refused = true } },
+                Clearance, RecordedEnvironment("ctx-access-check.refused-assertions"))),
         ["ctx-access-check.two-attributes"] = Ctx("ez-full", "ctx-access-check.two-attributes",
             async c => await c.Access!.CheckAsync("OPEN", """{"clearance":"OPEN","organization":"records"}""", RecordedEnvironment("ctx-access-check.two-attributes")),
             Check<ContextAccessDecisionResult>((r, body) => Assert.Equal(body["result"]!["granted"]!.GetValue<bool>(), r.Result.Granted))),

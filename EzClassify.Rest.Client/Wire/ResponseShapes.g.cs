@@ -1,4 +1,4 @@
-// Code generated from the canonical OpenAPI contract (859442e75809d8a85cc086105639078dd4aa9c021ba72263b2e0a56e96fd3ed4) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the canonical OpenAPI contract (ea6a7d32ee41f4281aeb9b9cf03d444ffa88df06eb23aa40946d4f0700ecaf0a) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -22,7 +22,7 @@ internal static class ResponseShapes
         ["AggregateResult"] = ShapeNode.Obj(required: "assertions rendered valid errors warnings appliedFixes notices", members: new[] { ("explanations", ShapeNode.Arr(ShapeNode.Ref("AggregateExplanation"))), ("assertions", ShapeNode.Arr(ShapeNode.Ref("Assertion"))), ("rendered", ShapeNode.String), ("displayColor", ShapeNode.Ref("ConceptColor")), ("valid", ShapeNode.Boolean), ("errors", ShapeNode.Arr(ShapeNode.Ref("ValidationError"))), ("warnings", ShapeNode.Arr(ShapeNode.Ref("Warning"))), ("appliedFixes", ShapeNode.Arr(ShapeNode.Ref("Change"))), ("notices", ShapeNode.Arr(ShapeNode.Ref("Notice"))) }),
         ["ArtifactKind"] = ShapeNode.String,
         ["ArtifactReference"] = ShapeNode.Obj(required: "kind id version", members: new[] { ("kind", ShapeNode.Ref("ArtifactKind")), ("id", ShapeNode.String), ("version", ShapeNode.String), ("digest", ShapeNode.String) }),
-        ["Assertion"] = ShapeNode.Obj(required: "categoryId conceptId confidence source", members: new[] { ("conceptId", ShapeNode.String), ("categoryId", ShapeNode.String), ("confidence", ShapeNode.Ref("AssertionConfidence")), ("source", ShapeNode.String), ("sourceRule", ShapeNode.String), ("sourceCode", ShapeNode.String), ("value", ShapeNode.String), ("replacedConceptId", ShapeNode.String) }),
+        ["Assertion"] = ShapeNode.Obj(required: "categoryId conceptId confidence source", members: new[] { ("conceptId", ShapeNode.String), ("categoryId", ShapeNode.String), ("confidence", ShapeNode.Ref("AssertionConfidence")), ("source", ShapeNode.String), ("sourceRule", ShapeNode.String), ("sourceCode", ShapeNode.String), ("value", ShapeNode.String), ("replacedConceptId", ShapeNode.String), ("refused", ShapeNode.Boolean) }),
         ["AssertionConfidence"] = ShapeNode.String,
         ["AssertionReference"] = ShapeNode.Obj(required: "categoryId conceptId", members: new[] { ("categoryId", ShapeNode.String), ("conceptId", ShapeNode.String), ("value", ShapeNode.String) }),
         ["AssertionSupport"] = ShapeNode.Obj(required: "supportId assertion rules evidence factReferences", members: new[] { ("supportId", ShapeNode.String), ("assertion", ShapeNode.Ref("AssertionReference")), ("rules", ShapeNode.Arr(ShapeNode.Ref("RuleReference"))), ("evidence", ShapeNode.Arr(ShapeNode.Ref("ContentEvidenceSpan"))), ("factReferences", ShapeNode.Arr(ShapeNode.Ref("GuideFactReference"))) }),

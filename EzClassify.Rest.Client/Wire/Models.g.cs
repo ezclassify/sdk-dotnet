@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@32a12c2bcbe4b99f6422c3687e09fe472460da5615362f42b2e8039fb95e8d37 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@d6c118029073fe17fc531020e262c6921f637a841f781368142c782fa48090f3 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1933,7 +1933,7 @@ public sealed record AggregateResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="assertions">The assertions of the combined marking, listed in print order as a validate result's are: the order the rendered marking places each concept; a concept the rendering leaves out appears where it would print.</param>
-    /// <param name="rendered">The combined marking, written in the output format.</param>
+    /// <param name="rendered">The combined marking, written in the output format. When <c>valid</c> is false it shows only what could be combined, and is not a marking to use. The <c>refused</c> mark is on <c>assertions</c>. This text cannot carry it.</param>
     /// <param name="valid">True when the combined marking stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">The constraints the combined marking violates.</param>
     /// <param name="warnings">Advisory signals about the combined marking.</param>
@@ -1953,7 +1953,7 @@ public sealed record AggregateResult
     /// <summary>The assertions of the combined marking, listed in print order as a validate result's are: the order the rendered marking places each concept; a concept the rendering leaves out appears where it would print.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
-    /// <summary>The combined marking, written in the output format.</summary>
+    /// <summary>The combined marking, written in the output format. When <c>valid</c> is false it shows only what could be combined, and is not a marking to use. The <c>refused</c> mark is on <c>assertions</c>. This text cannot carry it.</summary>
     public string Rendered { get; }
 
     /// <summary>True when the combined marking stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
@@ -2044,6 +2044,9 @@ public sealed record Assertion
 
     /// <summary>The deprecated concept this assertion was modernized from.</summary>
     public string? ReplacedConceptId { get; set; }
+
+    /// <summary>True when this fact comes from a marking that was refused: one that was not valid or was not read completely. Every fact of such a result has it, and no fact of a marking that stands does.</summary>
+    public bool? Refused { get; set; }
 }
 
 /// <summary>Compact reference to an assertion without engine-production metadata.</summary>
@@ -4570,7 +4573,7 @@ public sealed record GuideCompiledDetail
 public sealed record GuideCompiledResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are.</param>
+    /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are. They cover every surface, so they are marked <c>refused</c> when the marking does not stand on any of them, even where <c>valid</c> says its own text does.</param>
     /// <param name="rendered">The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view the marking's role takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. A view's case writes only where it holds for the marking's facts. Facts another declared output writes are in <c>surfaces</c>; a fact the guidance or the record states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</param>
     /// <param name="valid">Whether the marking's own text stands: no entry of <c>errors</c> is an error, as <c>ValidateResult.valid</c> defines it. Each entry of <c>surfaces</c> carries its own, so a host can tell an output that stands from one that does not. <c>detail.process</c> judges every fact and keeps every error.</param>
     /// <param name="errors">The errors about what the marking's own output writes: an error whose category is one it writes, that names a concept of such a category, or that breaks a scheme rule whose condition or action names such a category, and an error that names no category and no concept. An error that no entry of <c>surfaces</c> reports is reported here too, so every error of the judgment stands against some output.</param>
@@ -4596,7 +4599,7 @@ public sealed record GuideCompiledResult
         SupportIds = supportIds ?? throw new ArgumentNullException(nameof(supportIds));
     }
 
-    /// <summary>Effective compiled assertions, listed in print order as a validate result's are.</summary>
+    /// <summary>Effective compiled assertions, listed in print order as a validate result's are. They cover every surface, so they are marked <c>refused</c> when the marking does not stand on any of them, even where <c>valid</c> says its own text does.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
     /// <summary>The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view the marking's role takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. A view's case writes only where it holds for the marking's facts. Facts another declared output writes are in <c>surfaces</c>; a fact the guidance or the record states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</summary>
@@ -6972,6 +6975,7 @@ internal static class WireReader
             SourceCode = JsonRead.Present(value, "sourceCode", out var vSourceCode) ? JsonRead.String(vSourceCode) : null,
             Value = JsonRead.Present(value, "value", out var vValue) ? JsonRead.String(vValue) : null,
             ReplacedConceptId = JsonRead.Present(value, "replacedConceptId", out var vReplacedConceptId) ? JsonRead.String(vReplacedConceptId) : null,
+            Refused = JsonRead.Present(value, "refused", out var vRefused) ? JsonRead.Boolean(vRefused) : null,
         };
     }
 

@@ -112,6 +112,7 @@ class sealed EzClassify.ArtifactReference : System.IEquatable<EzClassify.Artifac
 class sealed EzClassify.Assertion : System.IEquatable<EzClassify.Assertion>
   ctor public .ctor(System.String categoryId, System.String conceptId, EzClassify.AssertionConfidence confidence, System.String source)
   property public EzClassify.AssertionConfidence Confidence { get; }
+  property public System.Boolean? Refused { get; set; }
   property public System.String CategoryId { get; }
   property public System.String ConceptId { get; }
   property public System.String ReplacedConceptId { get; set; }

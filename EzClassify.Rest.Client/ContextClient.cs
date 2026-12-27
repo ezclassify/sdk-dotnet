@@ -1229,7 +1229,8 @@ internal static class CtxPayload
     /// Project assertions to the camelCase wire shape the engine expects, carrying
     /// every field the contract's <c>Assertion</c> declares. Assertion arrays are the
     /// engine's state transport: dropping the source rule or the replaced concept
-    /// would lose explanation input on the next call. The confidence token goes out
+    /// would lose explanation input on the next call, and dropping the refused mark
+    /// would let an access check answer for a refused marking. The confidence token goes out
     /// exactly as it arrived, including a value this SDK does not know; the server
     /// that sent it decides whether it may come back.
     /// </summary>
@@ -1249,6 +1250,7 @@ internal static class CtxPayload
             if (a.SourceCode is not null) entry["sourceCode"] = a.SourceCode;
             if (a.Value is not null) entry["value"] = a.Value;
             if (a.ReplacedConceptId is not null) entry["replacedConceptId"] = a.ReplacedConceptId;
+            if (a.Refused is not null) entry["refused"] = a.Refused;
             list.Add(entry);
         }
         return list;
