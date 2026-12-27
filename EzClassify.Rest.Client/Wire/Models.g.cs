@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@d6c118029073fe17fc531020e262c6921f637a841f781368142c782fa48090f3 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@858b38b304d4928525174861c99aa72ebc96766200a7f6cd85fd070086e8af52 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -2240,7 +2240,7 @@ public sealed record CheckCoverageResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="covered">Whether the whole covers the parts. True when <c>missing</c> and <c>excess</c> are both empty and no rollup was refused. False otherwise; <c>missing</c>, <c>excess</c> and <c>refusals</c> together say why.</param>
-    /// <param name="missing">Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing.</param>
+    /// <param name="missing">Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing. They are marked <c>refused</c> when the marking the parts come to does not stand.</param>
     /// <param name="missingLabels">Display labels for the concepts in <c>missing</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>missing</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>missing</c> is empty.</param>
     /// <param name="excess">Concepts the whole carries that the parts do not account for, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed it means every whole value the rollup of whole and parts drops, which can include values the parts carry. Everywhere else it means values the parts do not allow.</param>
     /// <param name="excessLabels">Display labels for the concepts in <c>excess</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>excess</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>excess</c> is empty.</param>
@@ -2258,7 +2258,7 @@ public sealed record CheckCoverageResult
     /// <summary>Whether the whole covers the parts. True when <c>missing</c> and <c>excess</c> are both empty and no rollup was refused. False otherwise; <c>missing</c>, <c>excess</c> and <c>refusals</c> together say why.</summary>
     public bool Covered { get; }
 
-    /// <summary>Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing.</summary>
+    /// <summary>Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing. They are marked <c>refused</c> when the marking the parts come to does not stand.</summary>
     public IReadOnlyList<Assertion> Missing { get; }
 
     /// <summary>Display labels for the concepts in <c>missing</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>missing</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>missing</c> is empty.</summary>
@@ -3699,9 +3699,9 @@ public abstract record CrosswalkTranslationResult
 public sealed record DiffResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="added">Assertions in the second marking and not the first.</param>
-    /// <param name="removed">Assertions in the first marking and not the second.</param>
-    /// <param name="common">Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared.</param>
+    /// <param name="added">Assertions in the second marking and not the first. They are marked <c>refused</c> when the second marking does not stand.</param>
+    /// <param name="removed">Assertions in the first marking and not the second. They are marked <c>refused</c> when the first marking does not stand.</param>
+    /// <param name="common">Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared. They are marked <c>refused</c> when either marking does not stand.</param>
     public DiffResult(IReadOnlyList<Assertion> added, IReadOnlyList<Assertion> removed, IReadOnlyList<Assertion> common)
     {
         Added = added ?? throw new ArgumentNullException(nameof(added));
@@ -3709,13 +3709,13 @@ public sealed record DiffResult
         Common = common ?? throw new ArgumentNullException(nameof(common));
     }
 
-    /// <summary>Assertions in the second marking and not the first.</summary>
+    /// <summary>Assertions in the second marking and not the first. They are marked <c>refused</c> when the second marking does not stand.</summary>
     public IReadOnlyList<Assertion> Added { get; }
 
-    /// <summary>Assertions in the first marking and not the second.</summary>
+    /// <summary>Assertions in the first marking and not the second. They are marked <c>refused</c> when the first marking does not stand.</summary>
     public IReadOnlyList<Assertion> Removed { get; }
 
-    /// <summary>Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared.</summary>
+    /// <summary>Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared. They are marked <c>refused</c> when either marking does not stand.</summary>
     public IReadOnlyList<Assertion> Common { get; }
 }
 
@@ -6663,7 +6663,7 @@ public sealed record ValidationError
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="id">Opaque identifier unique within this report's errors. Deterministic for an identical report. Never use it to join separate calls.</param>
-    /// <param name="kind">Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</param>
+    /// <param name="kind">Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>refused-assertion</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</param>
     /// <param name="message">What is wrong, in words a person can act on.</param>
     public ValidationError(string id, string kind, string message)
     {
@@ -6675,7 +6675,7 @@ public sealed record ValidationError
     /// <summary>Opaque identifier unique within this report's errors. Deterministic for an identical report. Never use it to join separate calls.</summary>
     public string Id { get; }
 
-    /// <summary>Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</summary>
+    /// <summary>Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>refused-assertion</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</summary>
     public string Kind { get; }
 
     /// <summary>What is wrong, in words a person can act on.</summary>
