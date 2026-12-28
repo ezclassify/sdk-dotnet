@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@ba53d97d76a76ade7395e99d5b24c999dc5869ecd0b81a329b94ffb628e513d2 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@77aa3a6bfa9cd9fae211b37d1df568afd7f7f9b76b0bff123d2a08f513cd3c33 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1927,7 +1927,7 @@ public sealed record AggregateExplanation
     /// <summary>Concept ids in the final result for <c>categoryId</c>, when applicable.</summary>
     public IReadOnlyList<string>? Concepts { get; set; }
 
-    /// <summary>Ids of concepts some part holds that a rollup step left out of the result: in a category the step decided, in a <c>list</c> that went with the concept heading it, or in any category when the step removes the concept. Also the members a group consumes, which stay in <c>assertions</c> and are not written. <c>reason</c> names the same concepts in words. Absent when nothing was left out.</summary>
+    /// <summary>Ids of concepts some part holds that a rollup step left out of the result: in a category the step decided, in a <c>list</c> that went with the concept heading it, or in any category when the step removes the concept. Also the members a group consumes, which stay in <c>assertions</c> and are not written. <c>reason</c> names the same concepts in words, with the group that consumed them, and says so when a group consumed nothing because the result would read back differently. Absent when nothing was left out.</summary>
     public IReadOnlyList<string>? LeftOut { get; set; }
 }
 
@@ -2596,7 +2596,7 @@ public sealed record ConceptView
     /// <summary>Tier label: marks this concept as a partial marking.</summary>
     public string? Tier { get; set; }
 
-    /// <summary>For group concepts: the member concept IDs. A group is expanded to its members only to compare it. A marking is written with the codes its author wrote, so a member stated beside its group is written too. A group may consume its members in a rollup, which then writes only the group.</summary>
+    /// <summary>For group concepts: the member concept IDs. The scheme's <c>expandable</c> says whether the group stands for them when markings are compared.</summary>
     public IReadOnlyList<string>? Members { get; set; }
 
     /// <summary>Scope IDs this concept is visible in.</summary>
