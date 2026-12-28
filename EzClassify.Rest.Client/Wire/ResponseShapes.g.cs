@@ -1,4 +1,4 @@
-// Code generated from the canonical OpenAPI contract (d96c66d70e2b4d767e809d946b02f54554a8a30a9d2fa5f51efa04dc23dab721) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the canonical OpenAPI contract (1085976fa86e67f139742e925f9304c8dc59caf644727d82cdf78671f8b48e55) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -18,7 +18,7 @@ internal static class ResponseShapes
         ["AccessRuleDescription"] = ShapeNode.Obj(required: "rule access scheme name attributesNeeded dependsOn overrides", members: new[] { ("rule", ShapeNode.Ref("RuleReference")), ("access", ShapeNode.Ref("ArtifactReference")), ("scheme", ShapeNode.Ref("ArtifactReference")), ("name", ShapeNode.String), ("description", ShapeNode.String), ("attributesNeeded", ShapeNode.Arr(ShapeNode.String)), ("dependsOn", ShapeNode.Arr(ShapeNode.Ref("RuleReference"))), ("overrides", ShapeNode.Arr(ShapeNode.Ref("RuleReference"))) }),
         ["AccessRuleResult"] = ShapeNode.Obj(required: "name outcome rule", members: new[] { ("outcome", ShapeNode.String), ("reason", ShapeNode.String), ("rule", ShapeNode.Ref("RuleReference")), ("name", ShapeNode.String), ("modernizedFrom", ShapeNode.Arr(ShapeNode.Ref("ConceptModernization"))) }),
         ["AccessRules"] = ShapeNode.Obj(required: "rules", members: new[] { ("marking", ShapeNode.String), ("rules", ShapeNode.Arr(ShapeNode.Ref("AccessRuleDescription"))) }),
-        ["AggregateExplanation"] = ShapeNode.Obj(required: "categoryId reason", members: new[] { ("categoryId", ShapeNode.String), ("reason", ShapeNode.String), ("concepts", ShapeNode.Arr(ShapeNode.String)) }),
+        ["AggregateExplanation"] = ShapeNode.Obj(required: "categoryId reason", members: new[] { ("categoryId", ShapeNode.String), ("reason", ShapeNode.String), ("concepts", ShapeNode.Arr(ShapeNode.String)), ("leftOut", ShapeNode.Arr(ShapeNode.String)) }),
         ["AggregateResult"] = ShapeNode.Obj(required: "assertions rendered valid errors warnings appliedFixes notices", members: new[] { ("explanations", ShapeNode.Arr(ShapeNode.Ref("AggregateExplanation"))), ("assertions", ShapeNode.Arr(ShapeNode.Ref("Assertion"))), ("rendered", ShapeNode.String), ("displayColor", ShapeNode.Ref("ConceptColor")), ("valid", ShapeNode.Boolean), ("errors", ShapeNode.Arr(ShapeNode.Ref("ValidationError"))), ("warnings", ShapeNode.Arr(ShapeNode.Ref("Warning"))), ("appliedFixes", ShapeNode.Arr(ShapeNode.Ref("Change"))), ("notices", ShapeNode.Arr(ShapeNode.Ref("Notice"))) }),
         ["ArtifactKind"] = ShapeNode.String,
         ["ArtifactReference"] = ShapeNode.Obj(required: "kind id version", members: new[] { ("kind", ShapeNode.Ref("ArtifactKind")), ("id", ShapeNode.String), ("version", ShapeNode.String), ("digest", ShapeNode.String) }),

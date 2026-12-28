@@ -68,6 +68,7 @@ class sealed EzClassify.AggregateDocument : System.IEquatable<EzClassify.Aggrega
 class sealed EzClassify.AggregateExplanation : System.IEquatable<EzClassify.AggregateExplanation>
   ctor public .ctor(System.String categoryId, System.String reason)
   property public System.Collections.Generic.IReadOnlyList<System.String> Concepts { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<System.String> LeftOut { get; set; }
   property public System.String CategoryId { get; }
   property public System.String Reason { get; }
 

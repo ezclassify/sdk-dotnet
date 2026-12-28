@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@9d392c52f7c999a3c86649b7d20ab444b75a5d3024f86c526df561429b5c6773 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@497ccd62cadcd2fbdfe9c98e81e7110bf81bbbdc190a24279ba6a34d25b445d3 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1926,6 +1926,9 @@ public sealed record AggregateExplanation
 
     /// <summary>Concept ids in the final result for <c>categoryId</c>, when applicable.</summary>
     public IReadOnlyList<string>? Concepts { get; set; }
+
+    /// <summary>Ids of concepts some part holds that a rollup step left out of the result, in this category or in one the same pipeline lists. <c>reason</c> names the same concepts in words. Absent when nothing was left out.</summary>
+    public IReadOnlyList<string>? LeftOut { get; set; }
 }
 
 /// <summary>The combined whole produced by rolling up several markings. The engine applies changes during the rollup and reports the verdict on that whole. Every shared field has the meaning in <c>ValidateResult</c>.</summary>
@@ -6930,6 +6933,7 @@ internal static class WireReader
             reason: JsonRead.String(value.GetProperty("reason")))
         {
             Concepts = JsonRead.Present(value, "concepts", out var vConcepts) ? JsonRead.ElementList(vConcepts, item0 => JsonRead.String(item0)) : null,
+            LeftOut = JsonRead.Present(value, "leftOut", out var vLeftOut) ? JsonRead.ElementList(vLeftOut, item0 => JsonRead.String(item0)) : null,
         };
     }
 
