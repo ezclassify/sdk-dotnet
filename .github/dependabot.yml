@@ -20,7 +20,6 @@ updates:
       # Match the CI quarantine for routine updates. Security updates use
       # GitHub's advisory-driven process and CI checks their fix evidence.
       default-days: 7
-    labels: [dependencies]
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
@@ -38,7 +37,6 @@ updates:
       # Same seven-day wait for action releases: a tag pushed minutes ago has
       # had no time to be reported if it was compromised.
       default-days: 7
-    labels: [dependencies, ci]
     ignore:
       - dependency-name: '*'
         update-types: ['version-update:semver-major']
