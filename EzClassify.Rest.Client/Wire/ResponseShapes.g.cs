@@ -1,4 +1,4 @@
-// Code generated from the canonical OpenAPI contract (ab52d875de172bf401b02bc9ca6f06c62f3c00cd6b211f59ce0a5b5b30a3139e) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the canonical OpenAPI contract (0aa5059e7c753fd79aa461ad48af9ea7e21bcece6dc816bf1220d15e075885f6) by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
