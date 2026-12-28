@@ -161,10 +161,6 @@ public class DocumentSemanticConformanceTests
             "auditDocument" => context.Path + "/document/audit",
             "documentDecision" => context.Path + "/document/decision",
             "documentAccessRequirements" => context.Path + "/access/describe-requirements",
-            // The .NET SDK has no CLI, but this case records a document-audit
-            // envelope. Replaying it through AuditAsync still proves the shared
-            // request and DTO contract instead of blessing a fixture clone.
-            "cliDocument" => context.Path + "/document/audit",
             _ => throw new Xunit.Sdk.XunitException($"Unsupported semantic operation {operation}."),
         };
 
@@ -184,9 +180,6 @@ public class DocumentSemanticConformanceTests
                     RecipeText(recipe), DecodeDecision(recipe), DecodeActor(recipe)!, DecodeGuideDeterminations(recipe),
                     RecipeProfile(recipe), OptionalString(recipe, "documentDate")),
                 "documentAccessRequirements" => await ReplayRequirementsAsync(client.Access!, recipe),
-                "cliDocument" => await client.Document!.AuditAsync(
-                    RecipeText(recipe), DecodeGuideDeterminations(recipe), RecipeProfile(recipe),
-                    OptionalString(recipe, "documentDate"), DecodeActor(recipe)),
                 _ => throw new Xunit.Sdk.XunitException($"Unsupported semantic operation {operation}."),
             };
             output = ToWireNode(result)!;
@@ -241,7 +234,7 @@ public class DocumentSemanticConformanceTests
     {
         var operationKeys = operation switch
         {
-            "auditDocument" or "cliDocument" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor" },
+            "auditDocument" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor" },
             "documentDecision" => new[] { "text", "guideDeterminations", "responseProfile", "documentDate", "actor", "determination" },
             "documentAccessRequirements" => new[] { "marking", "assertions" },
             _ => Array.Empty<string>(),
