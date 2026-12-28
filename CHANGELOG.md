@@ -23,7 +23,7 @@ All three properties are `null` when the server sends no value.
 
 ## [1.0.0]
 
-The first public release. An Apache-licensed HTTP client for a licensed
+The first official release. An Apache-licensed HTTP client for a licensed
 EzClassify REST runtime. `EzClassify.Rest.Client` is the one package: the HTTP client, the wire models
 and the response parsers. It does not contain the proprietary engine or
 enterprise content. It records a person's decision on a guide finding with
