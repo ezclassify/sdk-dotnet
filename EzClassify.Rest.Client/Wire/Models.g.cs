@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@497ccd62cadcd2fbdfe9c98e81e7110bf81bbbdc190a24279ba6a34d25b445d3 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@bac4f479884a7594898dc9141c535ebb3e9d51198a44eef6e830acf8f0e1e95e by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1927,7 +1927,7 @@ public sealed record AggregateExplanation
     /// <summary>Concept ids in the final result for <c>categoryId</c>, when applicable.</summary>
     public IReadOnlyList<string>? Concepts { get; set; }
 
-    /// <summary>Ids of concepts some part holds that a rollup step left out of the result, in this category or in one the same pipeline lists. <c>reason</c> names the same concepts in words. Absent when nothing was left out.</summary>
+    /// <summary>Ids of concepts some part holds that a rollup step left out of the result: in a category the step decided, in a <c>list</c> that went with the concept heading it, or in any category when the step removes the concept. <c>reason</c> names the same concepts in words. Absent when nothing was left out.</summary>
     public IReadOnlyList<string>? LeftOut { get; set; }
 }
 
