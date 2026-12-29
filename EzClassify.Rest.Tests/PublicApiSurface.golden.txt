@@ -68,6 +68,7 @@ class sealed EzClassify.AggregateDocument : System.IEquatable<EzClassify.Aggrega
 class sealed EzClassify.AggregateExplanation : System.IEquatable<EzClassify.AggregateExplanation>
   ctor public .ctor(System.String categoryId, System.String reason)
   property public System.Collections.Generic.IReadOnlyList<System.String> Concepts { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<System.String> LeftOut { get; set; }
   property public System.String CategoryId { get; }
   property public System.String Reason { get; }
 
@@ -112,6 +113,7 @@ class sealed EzClassify.ArtifactReference : System.IEquatable<EzClassify.Artifac
 class sealed EzClassify.Assertion : System.IEquatable<EzClassify.Assertion>
   ctor public .ctor(System.String categoryId, System.String conceptId, EzClassify.AssertionConfidence confidence, System.String source)
   property public EzClassify.AssertionConfidence Confidence { get; }
+  property public System.Boolean? Refused { get; set; }
   property public System.String CategoryId { get; }
   property public System.String ConceptId { get; }
   property public System.String ReplacedConceptId { get; set; }
@@ -1070,6 +1072,15 @@ struct EzClassify.FormatHeaderPosition : System.IEquatable<EzClassify.FormatHead
   property public static EzClassify.FormatHeaderPosition Prefix { get; }
   property public static EzClassify.FormatHeaderPosition Suffix { get; }
 
+class sealed EzClassify.FormatPhrase : System.IEquatable<EzClassify.FormatPhrase>
+  ctor public .ctor(System.String text, System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> concepts)
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.AssertionReference> Concepts { get; }
+  property public System.String Citation { get; set; }
+  property public System.String Definition { get; set; }
+  property public System.String Guidance { get; set; }
+  property public System.String Name { get; set; }
+  property public System.String Text { get; }
+
 class sealed EzClassify.FormatSyntax : System.IEquatable<EzClassify.FormatSyntax>
   ctor public .ctor(EzClassify.FormatSyntaxType type)
   property public EzClassify.FormatSyntaxType Type { get; }
@@ -1100,6 +1111,7 @@ class sealed EzClassify.FormatView : System.IEquatable<EzClassify.FormatView>
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> CategoryViews { get; set; }
   property public System.Collections.Generic.IReadOnlyDictionary<System.String, System.String> SeparatorBefore { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.FormatHeaderAssociation> Headers { get; set; }
+  property public System.Collections.Generic.IReadOnlyList<EzClassify.FormatPhrase> Phrases { get; set; }
   property public System.Collections.Generic.IReadOnlyList<EzClassify.ProcessingRole> DefaultFor { get; set; }
   property public System.Collections.Generic.IReadOnlyList<System.String> CategoryOrder { get; }
   property public System.String Id { get; }

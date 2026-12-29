@@ -1,4 +1,4 @@
-// Code generated from the vendored contract@cb51315d867973a4e0d3e312e54b3c40771a49f70fe48ec6f7830e8eb9c0fb24 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
+// Code generated from the vendored contract@77aa3a6bfa9cd9fae211b37d1df568afd7f7f9b76b0bff123d2a08f513cd3c33 by gen.mjs@cc7323395b361d29e62216096ffc8093882d464d29e83e064540f258f7f04410. DO NOT EDIT.
 // Re-run via: make regen
 #nullable enable
 
@@ -1926,6 +1926,9 @@ public sealed record AggregateExplanation
 
     /// <summary>Concept ids in the final result for <c>categoryId</c>, when applicable.</summary>
     public IReadOnlyList<string>? Concepts { get; set; }
+
+    /// <summary>Ids of concepts some part holds that a rollup step left out of the result: in a category the step decided, in a <c>list</c> that went with the concept heading it, or in any category when the step removes the concept. Also the members a group consumes, which stay in <c>assertions</c> and are not written. <c>reason</c> names the same concepts in words, with the group that consumed them, and says so when a group consumed nothing because the result would read back differently. Absent when nothing was left out.</summary>
+    public IReadOnlyList<string>? LeftOut { get; set; }
 }
 
 /// <summary>The combined whole produced by rolling up several markings. The engine applies changes during the rollup and reports the verdict on that whole. Every shared field has the meaning in <c>ValidateResult</c>.</summary>
@@ -1933,7 +1936,7 @@ public sealed record AggregateResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="assertions">The assertions of the combined marking, listed in print order as a validate result's are: the order the rendered marking places each concept; a concept the rendering leaves out appears where it would print.</param>
-    /// <param name="rendered">The combined marking, written in the output format.</param>
+    /// <param name="rendered">The combined marking, written in the output format. When <c>valid</c> is false it shows only what could be combined, and is not a marking to use. The <c>refused</c> mark is on <c>assertions</c>. This text cannot carry it.</param>
     /// <param name="valid">True when the combined marking stands once settled, as <c>ValidateResult.valid</c> defines it.</param>
     /// <param name="errors">The constraints the combined marking violates.</param>
     /// <param name="warnings">Advisory signals about the combined marking.</param>
@@ -1953,7 +1956,7 @@ public sealed record AggregateResult
     /// <summary>The assertions of the combined marking, listed in print order as a validate result's are: the order the rendered marking places each concept; a concept the rendering leaves out appears where it would print.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
-    /// <summary>The combined marking, written in the output format.</summary>
+    /// <summary>The combined marking, written in the output format. When <c>valid</c> is false it shows only what could be combined, and is not a marking to use. The <c>refused</c> mark is on <c>assertions</c>. This text cannot carry it.</summary>
     public string Rendered { get; }
 
     /// <summary>True when the combined marking stands once settled, as <c>ValidateResult.valid</c> defines it.</summary>
@@ -2044,6 +2047,9 @@ public sealed record Assertion
 
     /// <summary>The deprecated concept this assertion was modernized from.</summary>
     public string? ReplacedConceptId { get; set; }
+
+    /// <summary>True when this fact comes from a marking that was refused: one that was not valid or was not read completely. Every fact of such a result has it, and no fact of a marking that stands does.</summary>
+    public bool? Refused { get; set; }
 }
 
 /// <summary>Compact reference to an assertion without engine-production metadata.</summary>
@@ -2237,7 +2243,7 @@ public sealed record CheckCoverageResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="covered">Whether the whole covers the parts. True when <c>missing</c> and <c>excess</c> are both empty and no rollup was refused. False otherwise; <c>missing</c>, <c>excess</c> and <c>refusals</c> together say why.</param>
-    /// <param name="missing">Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing.</param>
+    /// <param name="missing">Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing. They are marked <c>refused</c> when the marking the parts come to does not stand.</param>
     /// <param name="missingLabels">Display labels for the concepts in <c>missing</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>missing</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>missing</c> is empty.</param>
     /// <param name="excess">Concepts the whole carries that the parts do not account for, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed it means every whole value the rollup of whole and parts drops, which can include values the parts carry. Everywhere else it means values the parts do not allow.</param>
     /// <param name="excessLabels">Display labels for the concepts in <c>excess</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>excess</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>excess</c> is empty.</param>
@@ -2255,7 +2261,7 @@ public sealed record CheckCoverageResult
     /// <summary>Whether the whole covers the parts. True when <c>missing</c> and <c>excess</c> are both empty and no rollup was refused. False otherwise; <c>missing</c>, <c>excess</c> and <c>refusals</c> together say why.</summary>
     public bool Covered { get; }
 
-    /// <summary>Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing.</summary>
+    /// <summary>Concepts the parts need that the whole does not carry, judged per category as described on this type. In a <c>pipeline</c> category whose findings are not narrowed, this can include a value the pipeline itself adds when it rolls the whole up with the parts. Empty when the whole lacks nothing. They are marked <c>refused</c> when the marking the parts come to does not stand.</summary>
     public IReadOnlyList<Assertion> Missing { get; }
 
     /// <summary>Display labels for the concepts in <c>missing</c>, for showing to a person. A label appears once even when several concepts display the same way, so the list can be shorter than <c>missing</c> and is not aligned with it by position. Where the operation takes an output format, labels are spelled in it. Empty when <c>missing</c> is empty.</summary>
@@ -2590,7 +2596,7 @@ public sealed record ConceptView
     /// <summary>Tier label: marks this concept as a partial marking.</summary>
     public string? Tier { get; set; }
 
-    /// <summary>For group concepts: the member concept IDs.</summary>
+    /// <summary>For group concepts: the member concept IDs. The scheme's <c>expandable</c> says whether the group stands for them when markings are compared.</summary>
     public IReadOnlyList<string>? Members { get; set; }
 
     /// <summary>Scope IDs this concept is visible in.</summary>
@@ -3696,9 +3702,9 @@ public abstract record CrosswalkTranslationResult
 public sealed record DiffResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="added">Assertions in the second marking and not the first.</param>
-    /// <param name="removed">Assertions in the first marking and not the second.</param>
-    /// <param name="common">Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared.</param>
+    /// <param name="added">Assertions in the second marking and not the first. They are marked <c>refused</c> when the second marking does not stand.</param>
+    /// <param name="removed">Assertions in the first marking and not the second. They are marked <c>refused</c> when the first marking does not stand.</param>
+    /// <param name="common">Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared. They are marked <c>refused</c> when either marking does not stand.</param>
     public DiffResult(IReadOnlyList<Assertion> added, IReadOnlyList<Assertion> removed, IReadOnlyList<Assertion> common)
     {
         Added = added ?? throw new ArgumentNullException(nameof(added));
@@ -3706,13 +3712,13 @@ public sealed record DiffResult
         Common = common ?? throw new ArgumentNullException(nameof(common));
     }
 
-    /// <summary>Assertions in the second marking and not the first.</summary>
+    /// <summary>Assertions in the second marking and not the first. They are marked <c>refused</c> when the second marking does not stand.</summary>
     public IReadOnlyList<Assertion> Added { get; }
 
-    /// <summary>Assertions in the first marking and not the second.</summary>
+    /// <summary>Assertions in the first marking and not the second. They are marked <c>refused</c> when the first marking does not stand.</summary>
     public IReadOnlyList<Assertion> Removed { get; }
 
-    /// <summary>Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared.</summary>
+    /// <summary>Assertions in both markings, as the first marking holds them. Concept and category decide sameness; confidence, source and value are not compared. They are marked <c>refused</c> when either marking does not stand.</summary>
     public IReadOnlyList<Assertion> Common { get; }
 }
 
@@ -4358,6 +4364,37 @@ public sealed record FormatHeaderAssociation
     public FormatHeaderPosition Position { get; }
 }
 
+/// <summary>Several values a format writes together that have a name or a written form of their own, with the text the format writes for them.</summary>
+public sealed record FormatPhrase
+{
+    /// <summary>Creates the record from the members it requires.</summary>
+    /// <param name="text">What this format writes for the values, whether or not it is irregular.</param>
+    /// <param name="concepts">The concepts the text stands for, each with its category, in the order the format writes them.</param>
+    public FormatPhrase(string text, IReadOnlyList<AssertionReference> concepts)
+    {
+        Text = text ?? throw new ArgumentNullException(nameof(text));
+        Concepts = concepts ?? throw new ArgumentNullException(nameof(concepts));
+    }
+
+    /// <summary>What this format writes for the values, whether or not it is irregular.</summary>
+    public string Text { get; }
+
+    /// <summary>The concepts the text stands for, each with its category, in the order the format writes them.</summary>
+    public IReadOnlyList<AssertionReference> Concepts { get; }
+
+    /// <summary>Human-readable name of the phrase.</summary>
+    public string? Name { get; set; }
+
+    /// <summary>Human-readable definition of the phrase from its governing authority.</summary>
+    public string? Definition { get; set; }
+
+    /// <summary>Usage guidance for when and how to apply the phrase.</summary>
+    public string? Guidance { get; set; }
+
+    /// <summary>Where in the governing document the phrase was read from.</summary>
+    public string? Citation { get; set; }
+}
+
 /// <summary>A format's encoding: which framing it uses, and nothing about the settings that framing takes, which are authoring content.</summary>
 public sealed record FormatSyntax
 {
@@ -4438,6 +4475,9 @@ public sealed record FormatView
 
     /// <summary>Headings this format writes, paired with the lists they head.</summary>
     public IReadOnlyList<FormatHeaderAssociation>? Headers { get; set; }
+
+    /// <summary>Phrases the scheme declares a written form for, in any format, that this format writes, each with the text this format writes for it.</summary>
+    public IReadOnlyList<FormatPhrase>? Phrases { get; set; }
 
     /// <summary>Encoding. Absent means plain text.</summary>
     public FormatSyntax? Syntax { get; set; }
@@ -4536,7 +4576,7 @@ public sealed record GuideCompiledDetail
 public sealed record GuideCompiledResult
 {
     /// <summary>Creates the record from the members it requires.</summary>
-    /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are.</param>
+    /// <param name="assertions">Effective compiled assertions, listed in print order as a validate result's are. They cover every surface, so they are marked <c>refused</c> when the marking does not stand on any of them, even where <c>valid</c> says its own text does.</param>
     /// <param name="rendered">The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view the marking's role takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. A view's case writes only where it holds for the marking's facts. Facts another declared output writes are in <c>surfaces</c>; a fact the guidance or the record states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</param>
     /// <param name="valid">Whether the marking's own text stands: no entry of <c>errors</c> is an error, as <c>ValidateResult.valid</c> defines it. Each entry of <c>surfaces</c> carries its own, so a host can tell an output that stands from one that does not. <c>detail.process</c> judges every fact and keeps every error.</param>
     /// <param name="errors">The errors about what the marking's own output writes: an error whose category is one it writes, that names a concept of such a category, or that breaks a scheme rule whose condition or action names such a category, and an error that names no category and no concept. An error that no entry of <c>surfaces</c> reports is reported here too, so every error of the judgment stands against some output.</param>
@@ -4562,7 +4602,7 @@ public sealed record GuideCompiledResult
         SupportIds = supportIds ?? throw new ArgumentNullException(nameof(supportIds));
     }
 
-    /// <summary>Effective compiled assertions, listed in print order as a validate result's are.</summary>
+    /// <summary>Effective compiled assertions, listed in print order as a validate result's are. They cover every surface, so they are marked <c>refused</c> when the marking does not stand on any of them, even where <c>valid</c> says its own text does.</summary>
     public IReadOnlyList<Assertion> Assertions { get; }
 
     /// <summary>The marking's own text: the facts its own output writes. For a scheme that declares <c>render.surfaces</c>, the own output is the default scope's surface in the view the marking's role takes there, which writes the facts of that scope its formats bind. For a scheme that declares one format for every marking, it is that format, which writes every category it binds, whatever the category's scope. A view's case writes only where it holds for the marking's facts. Facts another declared output writes are in <c>surfaces</c>; a fact the guidance or the record states that no declared output writes is reported as the limitation <c>fact-not-written</c>. Empty when the own output writes none of the marking's facts.</summary>
@@ -5850,7 +5890,7 @@ public sealed record RenderAssessment
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="emitted">Facts this render wrote.</param>
     /// <param name="omitted">Facts this render did not write.</param>
-    /// <param name="collapsed">Groups of facts that collapsed into one written equivalent.</param>
+    /// <param name="collapsed">Facts written as one, in lists: a concept with a broader one its text already implies, or a group with the members only its expansion added. A member the author stated is written, so it is not listed here.</param>
     /// <param name="conflicts">Fields that two assertions both claim.</param>
     /// <param name="unrepresentable">Facts that cannot be written in this format at all, and outputs refused whole.</param>
     public RenderAssessment(IReadOnlyList<AssertionReference> emitted, IReadOnlyList<AssertionReference> omitted, IReadOnlyList<IReadOnlyList<AssertionReference>> collapsed, IReadOnlyList<RenderFieldConflict> conflicts, IReadOnlyList<UnrepresentableValue> unrepresentable)
@@ -5868,7 +5908,7 @@ public sealed record RenderAssessment
     /// <summary>Facts this render did not write.</summary>
     public IReadOnlyList<AssertionReference> Omitted { get; }
 
-    /// <summary>Groups of facts that collapsed into one written equivalent.</summary>
+    /// <summary>Facts written as one, in lists: a concept with a broader one its text already implies, or a group with the members only its expansion added. A member the author stated is written, so it is not listed here.</summary>
     public IReadOnlyList<IReadOnlyList<AssertionReference>> Collapsed { get; }
 
     /// <summary>Fields that two assertions both claim.</summary>
@@ -6626,7 +6666,7 @@ public sealed record ValidationError
 {
     /// <summary>Creates the record from the members it requires.</summary>
     /// <param name="id">Opaque identifier unique within this report's errors. Deterministic for an identical report. Never use it to join separate calls.</param>
-    /// <param name="kind">Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</param>
+    /// <param name="kind">Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>refused-assertion</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</param>
     /// <param name="message">What is wrong, in words a person can act on.</param>
     public ValidationError(string id, string kind, string message)
     {
@@ -6638,7 +6678,7 @@ public sealed record ValidationError
     /// <summary>Opaque identifier unique within this report's errors. Deterministic for an identical report. Never use it to join separate calls.</summary>
     public string Id { get; }
 
-    /// <summary>Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</summary>
+    /// <summary>Classifies the error. A rule failure has kind <c>rule</c>. A missing category or an unmet group has kind <c>required-category</c>. Both carry the authored id in <c>ruleId</c>. Other kinds include <c>single-category</c>, <c>part-coverage</c>, <c>part-excess</c>, <c>invalid-part</c>, <c>exceeds-whole</c>, <c>stand-in-requires-whole</c>, <c>unmatched-token</c>, <c>refused-assertion</c>, <c>missing-assertion-value</c> and <c>invalid-assertion-value</c>. The set is open. Display <c>message</c> for an unfamiliar kind.</summary>
     public string Kind { get; }
 
     /// <summary>What is wrong, in words a person can act on.</summary>
@@ -6893,6 +6933,7 @@ internal static class WireReader
             reason: JsonRead.String(value.GetProperty("reason")))
         {
             Concepts = JsonRead.Present(value, "concepts", out var vConcepts) ? JsonRead.ElementList(vConcepts, item0 => JsonRead.String(item0)) : null,
+            LeftOut = JsonRead.Present(value, "leftOut", out var vLeftOut) ? JsonRead.ElementList(vLeftOut, item0 => JsonRead.String(item0)) : null,
         };
     }
 
@@ -6938,6 +6979,7 @@ internal static class WireReader
             SourceCode = JsonRead.Present(value, "sourceCode", out var vSourceCode) ? JsonRead.String(vSourceCode) : null,
             Value = JsonRead.Present(value, "value", out var vValue) ? JsonRead.String(vValue) : null,
             ReplacedConceptId = JsonRead.Present(value, "replacedConceptId", out var vReplacedConceptId) ? JsonRead.String(vReplacedConceptId) : null,
+            Refused = JsonRead.Present(value, "refused", out var vRefused) ? JsonRead.Boolean(vRefused) : null,
         };
     }
 
@@ -7852,6 +7894,20 @@ internal static class WireReader
             position: new FormatHeaderPosition(JsonRead.String(value.GetProperty("position"))));
     }
 
+    internal static FormatPhrase ReadFormatPhrase(JsonElement value)
+    {
+        JsonRead.RequireObject(value, "FormatPhrase");
+        return new FormatPhrase(
+            text: JsonRead.String(value.GetProperty("text")),
+            concepts: JsonRead.ElementList(value.GetProperty("concepts"), item0 => ReadAssertionReference(item0)))
+        {
+            Name = JsonRead.Present(value, "name", out var vName) ? JsonRead.String(vName) : null,
+            Definition = JsonRead.Present(value, "definition", out var vDefinition) ? JsonRead.String(vDefinition) : null,
+            Guidance = JsonRead.Present(value, "guidance", out var vGuidance) ? JsonRead.String(vGuidance) : null,
+            Citation = JsonRead.Present(value, "citation", out var vCitation) ? JsonRead.String(vCitation) : null,
+        };
+    }
+
     internal static FormatSyntax ReadFormatSyntax(JsonElement value)
     {
         JsonRead.RequireObject(value, "FormatSyntax");
@@ -7881,6 +7937,7 @@ internal static class WireReader
             CategoryTiers = JsonRead.Present(value, "categoryTiers", out var vCategoryTiers) ? JsonRead.Map(vCategoryTiers, item0 => JsonRead.ElementList(item0, item1 => ReadTierComposition(item1))) : null,
             CategoryEach = JsonRead.Present(value, "categoryEach", out var vCategoryEach) ? JsonRead.Map(vCategoryEach, item0 => ReadEachAffix(item0)) : null,
             Headers = JsonRead.Present(value, "headers", out var vHeaders) ? JsonRead.ElementList(vHeaders, item0 => ReadFormatHeaderAssociation(item0)) : null,
+            Phrases = JsonRead.Present(value, "phrases", out var vPhrases) ? JsonRead.ElementList(vPhrases, item0 => ReadFormatPhrase(item0)) : null,
             Syntax = JsonRead.Present(value, "syntax", out var vSyntax) ? ReadFormatSyntax(vSyntax) : null,
         };
     }

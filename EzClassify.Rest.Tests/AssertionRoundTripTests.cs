@@ -85,6 +85,7 @@ public class AssertionRoundTripTests
             ReplacedConceptId = "LEVEL_OLD",
             SourceRule = "rule-7",
             Value = "H",
+            Refused = true,
         };
 
         var (client, handler) = await CtxClientFactory.ConnectAsync(routes);
@@ -95,7 +96,7 @@ public class AssertionRoundTripTests
             var sent = SentBody(handler, "/access/check")["assertions"]![0]!;
             var expected = JsonNode.Parse("""
                 {"conceptId":"LEVEL_HIGH","categoryId":"level","confidence":"repaired","source":"repair",
-                 "sourceRule":"rule-7","value":"H","replacedConceptId":"LEVEL_OLD"}
+                 "sourceRule":"rule-7","value":"H","replacedConceptId":"LEVEL_OLD","refused":true}
                 """);
             Assert.True(JsonNode.DeepEquals(expected, sent), $"Sent {sent.ToJsonString()}");
         }
