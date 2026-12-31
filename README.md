@@ -28,7 +28,7 @@ The package targets `netstandard2.0` and also ships a `net8.0` build. CI builds 
 Start the free developer runtime. It is one container that serves the built-in Contexts, such as `tlp` and `cedar-valley`, over real HTTP, with no license, credentials or account.
 
 ```sh
-docker run --rm -p 3000:8080 ghcr.io/ezclassify/dev
+docker run --rm -p 127.0.0.1:3000:8080 ghcr.io/ezclassify/dev:1.0.0-rc.0
 ```
 
 Then connect with the normal client. The Context is `cedar-valley`, version `1.0.0`, and the runtime asks for no credentials.
